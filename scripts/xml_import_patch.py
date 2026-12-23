@@ -18,7 +18,7 @@ marker = "// The C functions a frontend other than wxWidgets' (see mobile/) uses
 if s.count(marker) != 1:
     raise RuntimeError("Could not locate capi.h header marker")
 s = s.replace(marker, "#include <wx/xml/xml.h>\n\n" + marker)
-s += r'''
+s += "\\nusing namespace treesheets;\\n"\ns += r'''
 
 // The original TreeSheets XML importer, adapted from System::Import for the headless core.
 static bool TSXML_IsRunNode(wxXmlNode *node, wxXmlNode *child) {
