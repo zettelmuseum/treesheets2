@@ -39,17 +39,22 @@ replace("android/app/src/main/AndroidManifest.xml",
         '<application',
         '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <application')
 replace("android/app/src/main/kotlin/com/strlen/treesheets/MainActivity.kt",
-        'import io.flutter.embedding.android.FlutterActivity\n\nclass MainActivity : FlutterActivity()',
+        'import io.flutter.embedding.android.FlutterActivity\\n\\nclass MainActivity : FlutterActivity()',
         '''import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import android.app.Activity
 import android.os.Build
 import android.os.Environment
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.provider.OpenableColumns
 
 class MainActivity : FlutterActivity() {
+    private var lobsterPickerResult: MethodChannel.Result? = null
+    private val lobsterPickerRequestCode = 8246
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "treesheets/storage")
@@ -69,9 +74,60 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(true)
                     }
+                    "pickLobsterScript" -> {
+                        if (lobsterPickerResult != null) {
+                            result.error("picker_busy", "A file selection is already active.", null)
+                        } else {
+                            lobsterPickerResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                                putExtra(Intent.EXTRA_TITLE, "Choose a .lobster script")
+                            }
+                            try {
+                                startActivityForResult(intent, lobsterPickerRequestCode)
+                            } catch (e: Exception) {
+                                lobsterPickerResult = null
+                                result.error("picker_failed", e.toString(), null)
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == lobsterPickerRequestCode) {
+            val callback = lobsterPickerResult
+            lobsterPickerResult = null
+            if (callback == null) return
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                callback.success(null)
+                return
+            }
+            try {
+                val uri = data.data!!
+                val displayName = contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+                val fallbackName = uri.lastPathSegment
+                    ?.substringAfterLast(':')
+                    ?.substringAfterLast('/')
+                    ?.takeIf { it.isNotBlank() } ?: "selected-file"
+                val name = displayName?.takeIf { it.isNotBlank() } ?: fallbackName
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Could not read the selected document.")
+                callback.success(mapOf("name" to name, "bytes" to bytes))
+            } catch (e: Exception) {
+                callback.error("read_failed", e.toString(), null)
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 }''')
 

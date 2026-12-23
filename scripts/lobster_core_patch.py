@@ -1173,53 +1173,67 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
     }
   }
 
+  Future<void> _importLobsterScript(String rawName, List<int> bytes) async {
+    final name = rawName
+        .replaceAll(String.fromCharCode(92), '/')
+        .split('/')
+        .last
+        .trim();
+    if (name.isEmpty || !name.toLowerCase().endsWith('.lobster')) {
+      _redraw('The selected document is not a .lobster script: $name');
+      return;
+    }
+
+    final path = (await _folder()) + '/' + name;
+    final destination = File(path);
+    if (await destination.exists()) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Replace local script?'),
+          content: Text(
+            'A script named "' + name +
+            '" already exists in the TreeSheets script folder. Replace it with the selected file?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+      if (replace != true) return;
+    }
+    await destination.writeAsBytes(bytes, flush: true);
+    await _openLobsterEditor(path);
+  }
+
   Future<void> _editLobsterFile() async {
     try {
+      if (Platform.isAndroid) {
+        final selected = await const MethodChannel('treesheets/storage')
+            .invokeMapMethod<String, dynamic>('pickLobsterScript');
+        if (selected == null) return;
+        final name = selected['name'] as String? ?? '';
+        final bytes = selected['bytes'];
+        if (bytes is! List<int>) {
+          throw StateError('Android did not return the selected script contents.');
+        }
+        await _importLobsterScript(name, bytes);
+        return;
+      }
+
       final picked = await openFile(
         acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
         initialDirectory: await _folder(),
       );
       if (picked == null) return;
-
-      // file_selector returns a temporary app-local copy on Android. Import the bytes
-      // into TreeSheets' persistent script directory so Save never writes to that cache.
-      final name = picked.name
-          .replaceAll(String.fromCharCode(92), '/')
-          .split('/')
-          .last;
-      if (name.isEmpty || !name.toLowerCase().endsWith('.lobster')) {
-        _redraw('Please select a .lobster script');
-        return;
-      }
-
-      final path = (await _folder()) + '/' + name;
-      final destination = File(path);
-      final bytes = await picked.readAsBytes();
-      if (await destination.exists()) {
-        final replace = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Replace local script?'),
-            content: Text(
-              'A script named "' + name +
-              '" already exists in the TreeSheets script folder. Replace it with the selected file?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Replace'),
-              ),
-            ],
-          ),
-        );
-        if (replace != true) return;
-      }
-      await destination.writeAsBytes(bytes, flush: true);
-      await _openLobsterEditor(path);
+      await _importLobsterScript(picked.name, await picked.readAsBytes());
     } catch (e) {
       if (mounted) _redraw('Could not import Lobster script: $e');
     }
