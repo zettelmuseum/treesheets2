@@ -1528,7 +1528,7 @@ replace("mobile/lib/main.dart",
     names.remove(name);
     names.insert(0, name);
     await File('$folder/.treesheets-recent')
-        .writeAsString(names.take(30).join('\n'), flush: true);
+        .writeAsString(names.take(30).join('\\n'), flush: true);
   }
 
   Future<String?> _fileToOpen() async {""")
