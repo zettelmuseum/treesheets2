@@ -1175,13 +1175,53 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
 
   Future<void> _editLobsterFile() async {
     try {
-      final file = await openFile(
+      final picked = await openFile(
         acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
         initialDirectory: await _folder(),
       );
-      if (file != null) await _openLobsterEditor(file.path);
+      if (picked == null) return;
+
+      // file_selector returns a temporary app-local copy on Android. Import the bytes
+      // into TreeSheets' persistent script directory so Save never writes to that cache.
+      final name = picked.name
+          .replaceAll(String.fromCharCode(92), '/')
+          .split('/')
+          .last;
+      if (name.isEmpty || !name.toLowerCase().endsWith('.lobster')) {
+        _redraw('Please select a .lobster script');
+        return;
+      }
+
+      final path = (await _folder()) + '/' + name;
+      final destination = File(path);
+      final bytes = await picked.readAsBytes();
+      if (await destination.exists()) {
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Replace local script?'),
+            content: Text(
+              'A script named "' + name +
+              '" already exists in the TreeSheets script folder. Replace it with the selected file?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Replace'),
+              ),
+            ],
+          ),
+        );
+        if (replace != true) return;
+      }
+      await destination.writeAsBytes(bytes, flush: true);
+      await _openLobsterEditor(path);
     } catch (e) {
-      if (mounted) _redraw('Could not open Lobster script: $e');
+      if (mounted) _redraw('Could not import Lobster script: $e');
     }
   }
 
