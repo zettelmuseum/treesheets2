@@ -14,6 +14,10 @@ def replace(path, old, new):
         raise RuntimeError(f"Expected one match in {f}: {old!r}")
     f.write_text(s.replace(old, new))
 
+replace("android/app/build.gradle.kts",
+        "        targetSdk = flutter.targetSdkVersion",
+        "        targetSdk = flutter.targetSdkVersion\\n        ndk { abiFilters += \"arm64-v8a\" }")
+
 replace("android/app/src/main/AndroidManifest.xml",
         '<application',
         '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <application')
