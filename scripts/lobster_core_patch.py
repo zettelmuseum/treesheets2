@@ -941,7 +941,17 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
     }
   }
 
-  Future<void> _openLobsterEditor(String path) async {
+  Future<String?> _lobsterSavePath(String scriptPath, String source) async {
+    // The mobile native interface has no synchronous save dialog. Supply a path
+    // from Flutter whenever a script asks TreeSheets for a save filename.
+    if (!RegExp(r'\bts\.get_filename_from_user\s*\(\s*true\s*\)')
+        .hasMatch(source)) {
+      return '';
+    }
+
+    final scriptName = scriptPath.split('/').last;
+    final base = scriptName.replaceFirst(
+        RegExp(r'\.lobster
     final file = File(path);
     if (!await file.exists()) {
       if (mounted) _redraw('Script file does not exist: $path');
@@ -1135,6 +1145,466 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
                               try {
                                 final (error, status) = sheet.runLobster(
                                   file.path, controller.text, '', await _folder(),
+                                );
+                                if (mounted) {
+                                  _redraw(error.isNotEmpty ? error :
+                                      status.isNotEmpty ? status : 'Lobster script finished');
+                                }
+                                setEditorState(() {
+                                  output = error.isNotEmpty
+                                      ? 'Run failed:\n$error'
+                                      : status.isNotEmpty ? status : 'Script finished successfully.';
+                                });
+                              } catch (e) {
+                                setEditorState(() => output = 'Run failed: $e');
+                              } finally {
+                                setEditorState(() => running = false);
+                              }
+                            },
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Run'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      editorScroll.removeListener(editorMoved);
+      gutterScroll.removeListener(gutterMoved);
+      editorScroll.dispose();
+      gutterScroll.dispose();
+      controller.dispose();
+    }
+  }
+
+  Future<void> _importLobsterScript(String rawName, List<int> bytes) async {
+    final name = rawName
+        .replaceAll(String.fromCharCode(92), '/')
+        .split('/')
+        .last
+        .trim();
+    if (name.isEmpty || !name.toLowerCase().endsWith('.lobster')) {
+      _redraw('The selected document is not a .lobster script: $name');
+      return;
+    }
+
+    final path = (await _folder()) + '/' + name;
+    final destination = File(path);
+    if (await destination.exists()) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Replace local script?'),
+          content: Text(
+            'A script named "' + name +
+            '" already exists in the TreeSheets script folder. Replace it with the selected file?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+      if (replace != true) return;
+    }
+    await destination.writeAsBytes(bytes, flush: true);
+    await _openLobsterEditor(path);
+  }
+
+  Future<void> _editLobsterFile() async {
+    try {
+      if (Platform.isAndroid) {
+        final selected = await const MethodChannel('treesheets/storage')
+            .invokeMapMethod<String, dynamic>('pickLobsterScript');
+        if (selected == null) return;
+        final name = selected['name'] as String? ?? '';
+        final bytes = selected['bytes'];
+        if (bytes is! List<int>) {
+          throw StateError('Android did not return the selected script contents.');
+        }
+        await _importLobsterScript(name, bytes);
+        return;
+      }
+
+      final picked = await openFile(
+        acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
+        initialDirectory: await _folder(),
+      );
+      if (picked == null) return;
+      await _importLobsterScript(picked.name, await picked.readAsBytes());
+    } catch (e) {
+      if (mounted) _redraw('Could not import Lobster script: $e');
+    }
+  }
+
+  Future<void> _newLobsterFile() async {
+    final entered = await _ask('New Lobster script', 'Filename', text: 'script.lobster');
+    if (entered == null || entered.trim().isEmpty) return;
+    if (entered.contains('/') || entered.contains(String.fromCharCode(92))) {
+      _redraw('Please enter a filename, not a path');
+      return;
+    }
+    final name = entered.toLowerCase().endsWith('.lobster') ? entered : '$entered.lobster';
+    final path = (await _folder()) + '/' + name;
+    final file = File(path);
+    if (await file.exists()) {
+      _redraw('A script with that name already exists');
+      return;
+    }
+    try {
+      await file.writeAsString('// Lobster script\n\n', flush: true);
+      await _openLobsterEditor(path);
+    } catch (e) {
+      if (mounted) _redraw('Could not create Lobster script: $e');
+    }
+  }
+
+  Future<void> _testLobsterExamples() async {
+    final testSheet = Sheet.create(3, 3);
+    final testPath = (await _folder()) + '/.treesheets-lobster-selftest.json';
+    try {
+      final typed = testSheet.type('alpha');
+      if (typed.isNotEmpty) throw StateError('Could not create test document: $typed');
+
+      final statistics = await rootBundle.loadString('assets/lobster/Statistics.lobster');
+      final (statisticsError, statisticsStatus) = testSheet.runLobster(
+          'Statistics.lobster', statistics, '', await _folder());
+      if (statisticsError.isNotEmpty) throw StateError('Statistics.lobster: $statisticsError');
+      if (!statisticsStatus.contains('1 cell(s)') ||
+          !statisticsStatus.contains('5 character(s)')) {
+        throw StateError('Unexpected Statistics.lobster result: $statisticsStatus');
+      }
+
+      final export = await rootBundle.loadString('assets/lobster/Export JSON.lobster');
+      final (exportError, exportStatus) = testSheet.runLobster(
+          'Export JSON.lobster', export, testPath, await _folder());
+      if (exportError.isNotEmpty) throw StateError('Export JSON.lobster: $exportError');
+      if (!exportStatus.contains('successful')) {
+        throw StateError('Unexpected Export JSON.lobster result: $exportStatus');
+      }
+      final exported = File(testPath);
+      if (!await exported.exists()) throw StateError('JSON export file was not created');
+      final json = await exported.readAsString();
+      if (!json.contains('"alpha"')) throw StateError('Exported JSON does not contain alpha');
+      if (mounted) _redraw('Both official Lobster examples passed on Android');
+    } catch (e) {
+      if (mounted) _redraw('Lobster self-test failed: $e');
+    } finally {
+      try {
+        await File(testPath).delete();
+      } on FileSystemException catch (_) {}
+      testSheet.close();
+    }
+  }
+
+  Future<void> _runLobsterFile() async {
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
+        initialDirectory: await _folder(),
+      );
+      if (file == null) return;
+      final source = await file.readAsString();
+      final savePath = await _lobsterSavePath(file.path, source);
+      if (savePath == null) return;
+      final (error, status) = sheet.runLobster(
+          file.path, source, savePath, await _folder());
+      _redraw(error.isNotEmpty ? error :
+          status.isNotEmpty ? status : 'Lobster script finished');
+    } catch (e) {
+      if (mounted) _redraw('Could not run Lobster script: $e');
+    }
+  }
+
+'''
+replace("mobile/lib/main.dart",
+"""  void _new() => _show(Sheet.create(3, 3));""",
+lobster_ui + """  void _new() => _show(Sheet.create(3, 3));""")
+
+replace("mobile/lib/main.dart",
+"""              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),
+              MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""",
+"""              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),
+              SubmenuButton(
+                  menuChildren: [
+                    MenuItemButton(
+                      onPressed: () => _runLobsterExample('Statistics.lobster'),
+                      child: const Text('Statistics'),
+                    ),
+                    MenuItemButton(
+                      onPressed: () => _runLobsterExample('Export JSON.lobster'),
+                      child: const Text('Export JSON…'),
+                    ),
+                    MenuItemButton(onPressed: _newLobsterFile,
+                      child: const Text('New script…')),
+                    MenuItemButton(onPressed: _editLobsterFile,
+                      child: const Text('Edit script…')),
+                    MenuItemButton(onPressed: _runLobsterFile,
+                      child: const Text('Run script file…')),
+                    MenuItemButton(onPressed: _testLobsterExamples,
+                      child: const Text('Test official examples')),
+                  ],
+                  child: const Text('Lobster'),
+                ),
+              MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""")
+
+print("Lobster core patch applied.")
+, caseSensitive: false), '');
+    final isJson = base.toLowerCase().contains('json');
+    final defaultName = isJson ? base + '.json' : base;
+    final entered = await _ask(
+        isJson ? 'Export JSON' : 'Save script output',
+        'Name of the output file',
+        text: defaultName);
+    if (entered == null || entered.trim().isEmpty) return null;
+
+    var name = entered.trim();
+    if (name.contains('/') || name.contains(String.fromCharCode(92))) {
+      _redraw('Please enter a filename, not a path');
+      return null;
+    }
+    if (isJson && !name.toLowerCase().endsWith('.json')) {
+      name += '.json';
+    }
+
+    final path = (await _folder()) + '/' + name;
+    if (await File(path).exists()) {
+      if (!mounted) return null;
+      final overwrite = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Replace file?'),
+          content: Text(name),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+      if (overwrite != true) return null;
+    }
+    return path;
+  }
+
+  Future<void> _openLobsterEditor(String path) async {
+    final file = File(path);
+    if (!await file.exists()) {
+      if (mounted) _redraw('Script file does not exist: $path');
+      return;
+    }
+    final controller = TextEditingController(text: await file.readAsString());
+    final editorScroll = ScrollController();
+    final gutterScroll = ScrollController();
+    var syncingScroll = false;
+    void syncScroll(ScrollController source, ScrollController target) {
+      if (syncingScroll || !source.hasClients || !target.hasClients) return;
+      syncingScroll = true;
+      final offset = source.offset.clamp(0.0, target.position.maxScrollExtent);
+      target.jumpTo(offset);
+      syncingScroll = false;
+    }
+    void editorMoved() => syncScroll(editorScroll, gutterScroll);
+    void gutterMoved() => syncScroll(gutterScroll, editorScroll);
+    editorScroll.addListener(editorMoved);
+    gutterScroll.addListener(gutterMoved);
+    var output = '';
+    var running = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setEditorState) {
+            final lineCount = '\n'.allMatches(controller.text).length + 1;
+            final screen = MediaQuery.sizeOf(dialogContext);
+            return Dialog(
+              insetPadding: const EdgeInsets.all(12),
+              child: SizedBox(
+                width: min(760.0, screen.width - 24),
+                height: min(680.0, screen.height - 24),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.code, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              path.split(Platform.pathSeparator).last,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(dialogContext).textTheme.titleMedium,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close editor',
+                            onPressed: () => Navigator.pop(dialogContext),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            border: Border.all(
+                              color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: 48,
+                                child: ListView.builder(
+                                  controller: gutterScroll,
+                                  padding: const EdgeInsets.only(top: 8, bottom: 8),
+                                  itemExtent: 18.85,
+                                  itemCount: lineCount,
+                                  itemBuilder: (context, index) => SizedBox(
+                                    height: 18.85,
+                                    child: Text(
+                                      '${index + 1}',
+                                      textAlign: TextAlign.right,
+                                      style: const TextStyle(
+                                        fontFamily: 'TreeSheetsMono',
+                                        fontSize: 12,
+                                        height: 1.45,
+                                        color: Color(0xFF89929C),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VerticalDivider(
+                                width: 1,
+                                thickness: 1,
+                                color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                              ),
+                              Expanded(
+                                child: TextField(
+                                  controller: controller,
+                                  scrollController: editorScroll,
+                                  expands: true,
+                                  minLines: null,
+                                  maxLines: null,
+                                  keyboardType: TextInputType.multiline,
+                                  textAlignVertical: TextAlignVertical.top,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  smartDashesType: SmartDashesType.disabled,
+                                  smartQuotesType: SmartQuotesType.disabled,
+                                  style: const TextStyle(
+                                    fontFamily: 'TreeSheetsMono',
+                                    fontSize: 13,
+                                    height: 1.45,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    border: InputBorder.none,
+                                    contentPadding: EdgeInsets.fromLTRB(12, 8, 12, 8),
+                                  ),
+                                  onChanged: (_) => setEditorState(() {}),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (output.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 112),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                            ),
+                          ),
+                          child: SingleChildScrollView(
+                            child: SelectableText(
+                              output,
+                              style: TextStyle(
+                                fontFamily: 'TreeSheetsMono',
+                                fontSize: 12,
+                                color: output.startsWith('Error') ||
+                                        output.startsWith('Run failed') ||
+                                        output.startsWith('Save failed')
+                                    ? Theme.of(dialogContext).colorScheme.error
+                                    : Theme.of(dialogContext).colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${lineCount} lines',
+                              style: Theme.of(dialogContext).textTheme.bodySmall,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: running ? null : () => Navigator.pop(dialogContext),
+                            child: const Text('Close'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: running ? null : () async {
+                              try {
+                                await file.writeAsString(controller.text, flush: true);
+                                setEditorState(() => output = 'Saved ${file.path}');
+                              } catch (e) {
+                                setEditorState(() => output = 'Save failed: $e');
+                              }
+                            },
+                            icon: const Icon(Icons.save_outlined),
+                            label: const Text('Save'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: running ? null : () async {
+                              setEditorState(() {
+                                running = true;
+                                output = 'Running…';
+                              });
+                              try {
+                                final savePath = await _lobsterSavePath(
+                                  file.path, controller.text,
+                                );
+                                if (savePath == null) {
+                                  setEditorState(() => output = 'Run cancelled.');
+                                  return;
+                                }
+                                final (error, status) = sheet.runLobster(
+                                  file.path, controller.text, savePath, await _folder(),
                                 );
                                 if (mounted) {
                                   _redraw(error.isNotEmpty ? error :
