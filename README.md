@@ -4,7 +4,7 @@ Ziel: APK für Android mit öffentlichem Ordner `Documents/treesheets`, nativen 
 
 ## Build
 
-Der Workflow [Android](.github/workflows/android.yml) lädt den offiziellen TreeSheets-Quellcode von https://github.com/aardappel/treesheets, fest auf Commit `a35f9e32b5be5c1c21b64195dd7a5b7c29a0f972` gesetzt. Die Submodule werden rekursiv geladen. Die offizielle Flutter-App wird mit `flutter build apk --release --target-platform android-arm64` gebaut. Das APK liegt nach erfolgreichem Lauf im Actions-Artefakt `treesheets-arm64`.
+Der Workflow [Android](.github/workflows/android.yml) lädt den offiziellen TreeSheets-Quellcode von https://github.com/aardappel/treesheets, fest auf Commit `a35f9e32b5be5c1c21b64195dd7a5b7c29a0f972` gesetzt. Die Submodule werden rekursiv geladen. Die offizielle Flutter-App wird mit `flutter build apk --release --target-platform android-arm64` gebaut. Das APK liegt nach erfolgreichem Lauf im Actions-Artefakt `treesheets2-android-arm64`.
 
 Die Android-Anpassungen werden durch `scripts/patch_android.py` und `scripts/export_patch.py` auf einen frischen Upstream-Checkout angewendet. Die Originalquellen bleiben unverändert im Upstream.
 
