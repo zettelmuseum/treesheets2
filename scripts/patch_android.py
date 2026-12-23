@@ -170,3 +170,6 @@ replace("lib/main.dart",
 
 # Add the in-process Lobster interpreter and app entry points (no server).
 exec((Path(__file__).parent / "lobster_core_patch.py").read_text())
+
+# Add the original TreeSheets XML importer to the headless Android core.
+exec((Path(__file__).parent / "xml_import_patch.py").read_text())
