@@ -86,7 +86,7 @@ static void TSXML_SetGridSettings(Cell *cell, wxXmlNode *node) {
     cell->grid->bordercolor = TSXML_ParseColor(node, "bordercolor", g_bordercolor_default);
     cell->grid->user_grid_outer_spacing = std::clamp(
         wxAtoi(node->GetAttribute("outerspacing",
-                                  wxString() << g_user_grid_outer_spacing_default)),
+                                  wxString() << g_usergridouterspacing_default)),
         0, g_max_grid_outer_spacing);
 }
 
