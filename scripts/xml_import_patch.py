@@ -5,7 +5,7 @@ cs = cmake.read_text()
 gui_option = '    set(wxUSE_GUI OFF CACHE BOOL "" FORCE)'
 if cs.count(gui_option) != 1:
     raise RuntimeError("Could not locate core-only wxWidgets options")
-cs = cs.replace(gui_option, gui_option + '\n    set(wxUSE_EXPAT ON CACHE BOOL "" FORCE)\n    set(wxUSE_XML ON CACHE BOOL "" FORCE)')
+cs = cs.replace(gui_option, gui_option + '\n    set(wxUSE_EXPAT builtin CACHE STRING "" FORCE)\n    set(wxUSE_XML ON CACHE BOOL "" FORCE)')
 link_old = "target_link_libraries(TreeSheetsCore PRIVATE wx::base monocypher unibreak)"
 if cs.count(link_old) != 1:
     raise RuntimeError("Could not locate TreeSheetsCore link libraries")
