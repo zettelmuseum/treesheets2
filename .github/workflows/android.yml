@@ -29,6 +29,11 @@ jobs:
         run: |
           python3 scripts/patch_android.py upstream
           python3 scripts/visual_regression_patch.py upstream
+      - name: Build and test in-process Lobster on native Core
+        run: |
+          cmake -S upstream -B upstream/lobster-core-test -DTREESHEETS_CORE_ONLY=ON -DENABLE_LOBSTER=ON -DENABLE_IPO=OFF -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build upstream/lobster-core-test --target treesheets_lobster_smoke --parallel 2
+          ctest --test-dir upstream/lobster-core-test --output-on-failure
       - name: Build Linux renderer test runner
         working-directory: upstream/mobile
         run: flutter build linux --release
