@@ -190,9 +190,9 @@ replace("android/app/src/main/kotlin/com/strlen/treesheets/MainActivity.kt",
                     )
                     "setDarkMode" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false
-                        getSharedPreferences("treesheets", MODE_PRIVATE)
-                            .edit().putBoolean("dark_mode", enabled).apply()
-                        result.success(true)
+                        val saved = getSharedPreferences("treesheets", MODE_PRIVATE)
+                            .edit().putBoolean("dark_mode", enabled).commit()
+                        result.success(saved)
                     }
                     "pickLobsterScript" -> {""")
 
@@ -201,7 +201,8 @@ replace("lib/main.dart",
         "final _darkMode = ValueNotifier(false);\n\nFuture<void> main(List<String> args) async {")
 replace("lib/main.dart",
         "  runApp(TreeSheetsApp(args.isEmpty ? null : args.first));\n}\n\nclass TreeSheetsApp extends StatelessWidget {\n  final String? filename;\n  const TreeSheetsApp(this.filename, {super.key});\n\n  @override\n  Widget build(BuildContext context) => MaterialApp(\n    title: 'TreeSheets',\n    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF5B7FA6))),\n    home: SheetPage(filename),\n  );\n}",
-        """  if (Platform.isAndroid) {
+        """  WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid) {
     try {
       _darkMode.value = await const MethodChannel('treesheets/storage')
           .invokeMethod<bool>('getDarkMode') ?? false;
