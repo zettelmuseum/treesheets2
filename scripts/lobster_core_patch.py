@@ -37,6 +37,56 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(lobster)
 
+# The upstream Android platform layer assumes SDL is present. TreeSheets' Flutter
+# app owns storage paths and embeds the standard modules, so remove that SDL
+# dependency and use the app data directory passed to InitLobster instead.
+set(_lobster_platform_cpp "${lobster_SOURCE_DIR}/dev/src/platform.cpp")
+file(READ "${_lobster_platform_cpp}" _lobster_platform_source)
+string(REPLACE
+    [=[    #include "lobster/sdlincludes.h"  // FIXME
+]=]
+    ""
+    _lobster_platform_source
+    "${_lobster_platform_source}")
+set(_lobster_platform_before "${_lobster_platform_source}")
+string(REPLACE
+    [=[    #if defined(__ANDROID__)
+        // FIXME: removed SDL dependency for other platforms. So on Android, move calls to
+        // SDL_AndroidGetInternalStoragePath into SDL and pass the results into here somehow.
+        SDL_Init(0); // FIXME: Is this needed? bad dependency.
+        auto internalstoragepath = SDL_GetAndroidInternalStoragePath();
+        auto externalstoragepath = SDL_GetAndroidExternalStoragePath();
+        LOG_DEBUG(internalstoragepath);
+        LOG_DEBUG(externalstoragepath);
+        if (internalstoragepath) data_dirs.push_back(internalstoragepath + string_view("/"));
+        // For some reason, the above SDL functionality doesn't actually work,
+        // we have to use the relative path only to access APK files:
+        data_dirs.clear();  // FIXME.
+        data_dirs.push_back("");
+        if (externalstoragepath) {
+            auto write_dir = externalstoragepath + string_view("/");
+            write_dirs.push_back(write_dir);
+            data_dirs.push_back(write_dir);
+        }
+]=]
+    [=[    #if defined(__ANDROID__)
+        // Storage is owned by the Flutter host. maindir is its app-visible data directory.
+        // Keep the empty search root for modules supplied by the embedded-file loader.
+        data_dirs.push_back("");
+        if (!maindir.empty()) {
+            auto write_dir = SanitizePath(maindir);
+            if (write_dir.back() != '/') write_dir += "/";
+            write_dirs.push_back(write_dir);
+            data_dirs.push_back(write_dir);
+        }
+]=]
+    _lobster_platform_source
+    "${_lobster_platform_source}")
+if(_lobster_platform_source STREQUAL _lobster_platform_before)
+    message(FATAL_ERROR "Could not apply the Android no-SDL platform patch to Lobster")
+endif()
+file(WRITE "${_lobster_platform_cpp}" "${_lobster_platform_source}")
+
 add_library(lobster STATIC
     ${lobster_SOURCE_DIR}/dev/external/flatbuffers/src/idl_gen_text.cpp
     ${lobster_SOURCE_DIR}/dev/external/flatbuffers/src/idl_parser.cpp
