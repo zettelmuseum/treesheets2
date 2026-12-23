@@ -1231,7 +1231,7 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
     }
   }
 
-  Future<void> _importLobsterScript(String rawName, List<int> bytes) async {
+  Future<String?> _importLobsterScript(String rawName, List<int> bytes, {bool openEditor = true}) async {
     final name = rawName
         .replaceAll(String.fromCharCode(92), '/')
         .split('/')
@@ -1239,7 +1239,7 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
         .trim();
     if (name.isEmpty || !name.toLowerCase().endsWith('.lobster')) {
       _redraw('The selected document is not a .lobster script: $name');
-      return;
+      return null;
     }
 
     final path = (await _folder()) + '/' + name;
@@ -1265,10 +1265,11 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
           ],
         ),
       );
-      if (replace != true) return;
+      if (replace != true) return null;
     }
     await destination.writeAsBytes(bytes, flush: true);
-    await _openLobsterEditor(path);
+    if (openEditor) await _openLobsterEditor(path);
+    return path;
   }
 
   Future<void> _editLobsterFile() async {
@@ -1359,16 +1360,31 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
 
   Future<void> _runLobsterFile() async {
     try {
-      final file = await openFile(
-        acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
-        initialDirectory: await _folder(),
-      );
-      if (file == null) return;
-      final source = await file.readAsString();
-      final savePath = await _lobsterSavePath(file.path, source);
+      String? scriptPath;
+      if (Platform.isAndroid) {
+        final selected = await const MethodChannel('treesheets/storage')
+            .invokeMapMethod<String, dynamic>('pickLobsterScript');
+        if (selected == null) return;
+        final name = selected['name'] as String? ?? '';
+        final bytes = selected['bytes'];
+        if (bytes is! List<int>) {
+          throw StateError('Android did not return the selected script contents.');
+        }
+        scriptPath = await _importLobsterScript(name, bytes, openEditor: false);
+      } else {
+        final file = await openFile(
+          acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
+          initialDirectory: await _folder(),
+        );
+        if (file == null) return;
+        scriptPath = file.path;
+      }
+      if (scriptPath == null) return;
+      final source = await File(scriptPath).readAsString();
+      final savePath = await _lobsterSavePath(scriptPath, source);
       if (savePath == null) return;
       final (error, status) = sheet.runLobster(
-          file.path, source, savePath, await _folder());
+          scriptPath, source, savePath, await _folder());
       _redraw(error.isNotEmpty ? error :
           status.isNotEmpty ? status : 'Lobster script finished');
     } catch (e) {
