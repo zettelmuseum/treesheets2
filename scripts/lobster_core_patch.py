@@ -244,7 +244,7 @@ public:
 __STUBS__
 };
 
-inline int64_t MobileTreeSheetsLoader(string_view_nt absfilename, std::string *dest,
+static int64_t MobileTreeSheetsLoader(string_view_nt absfilename, std::string *dest,
                                       int64_t start, int64_t len) {
     std::string path(absfilename.sv);
     std::ranges::replace(path, '\\', '/');
@@ -262,11 +262,11 @@ inline int64_t MobileTreeSheetsLoader(string_view_nt absfilename, std::string *d
     return static_cast<int64_t>(size);
 }
 
-inline MobileScriptInterface mobile_lobster;
-inline bool mobile_lobster_initialized = false;
-inline std::string mobile_lobster_init_error;
+static inline MobileScriptInterface mobile_lobster;
+static inline bool mobile_lobster_initialized = false;
+static inline std::string mobile_lobster_init_error;
 
-inline std::string RunMobileLobster(Core *doc, const char *filename, const char *code,
+static std::string RunMobileLobster(Core *doc, const char *filename, const char *code,
                                     const char *savepath, const char *datadir) {
     if (doc == nullptr) return "No active TreeSheets document.";
     mobile_lobster.Attach(doc, savepath, datadir);
