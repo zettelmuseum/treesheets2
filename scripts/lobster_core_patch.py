@@ -1487,4 +1487,284 @@ replace("mobile/lib/main.dart",
     return filename;
   }""")
 
+replace("mobile/lib/main.dart",
+"""  Future<String?> _fileToOpen() async {""",
+"""  Future<List<File>> _treeSheetsFiles() async {
+    final directory = Directory(await _folder());
+    if (!await directory.exists()) return <File>[];
+    final files = await directory
+        .list()
+        .where((entry) => entry is File)
+        .cast<File>()
+        .where((file) => file.path.toLowerCase().endsWith('.cts'))
+        .toList();
+    files.sort((a, b) => a.uri.pathSegments.last.toLowerCase()
+        .compareTo(b.uri.pathSegments.last.toLowerCase()));
+    return files;
+  }
+
+  Future<List<String>> _recentTreeSheetsNames() async {
+    final file = File('\${await _folder()}/.treesheets-recent');
+    if (!await file.exists()) return <String>[];
+    try {
+      return (await file.readAsLines()).where((name) =>
+          name.isNotEmpty &&
+          !name.contains('/') &&
+          !name.contains(String.fromCharCode(92)) &&
+          name.toLowerCase().endsWith('.cts')).toList();
+    } on FileSystemException {
+      return <String>[];
+    }
+  }
+
+  Future<void> _rememberTreeSheetsFile(String filename) async {
+    if (!Platform.isAndroid) return;
+    final folder = Directory(await _folder()).absolute.path;
+    final path = File(filename).absolute.path;
+    if (!path.startsWith('$folder\${Platform.pathSeparator}')) return;
+    final name = File(path).uri.pathSegments.last;
+    if (!name.toLowerCase().endsWith('.cts')) return;
+    final names = await _recentTreeSheetsNames();
+    names.remove(name);
+    names.insert(0, name);
+    await File('$folder/.treesheets-recent')
+        .writeAsString(names.take(30).join('\\n'), flush: true);
+  }
+
+  Future<String?> _fileToOpen() async {""")
+
+replace("mobile/lib/main.dart",
+"""    final folder = await _folder();
+    final files = Directory(folder).existsSync()
+        ? Directory(folder).listSync().whereType<File>().where((f) => f.path.endsWith('.cts'))
+        : <File>[];
+    if (!mounted) return null;
+    var filename = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Open'),
+        children: [
+          for (final f in files)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, f.path),
+              child: Text(f.uri.pathSegments.last),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, ''),
+            child: const Text('Other file…'),
+          ),
+        ],
+      ),
+    );
+    if (filename == '') {
+      if (Platform.isAndroid) {
+        try {
+          final selected = await const MethodChannel('treesheets/storage')
+              .invokeMapMethod<String, dynamic>('pickTreeSheetsDocument');
+          if (selected == null) return null;
+          final rawName = selected['name'] as String? ?? '';
+          final name = rawName
+              .replaceAll(String.fromCharCode(92), '/')
+              .split('/')
+              .last
+              .trim();
+          if (name.isEmpty || !name.toLowerCase().endsWith('.cts')) {
+            _redraw('The selected file is not a TreeSheets document (.cts): $name');
+            return null;
+          }
+          final rawBytes = selected['bytes'];
+          if (rawBytes is! List<int>) {
+            throw StateError('Android did not return the selected document contents.');
+          }
+
+          final targetPath = '$folder/$name';
+          // If this copy is already open, keep its in-memory state and avoid replacing
+          // a document that may contain unsaved edits.
+          if (sheets.any((s) => s.filename == targetPath)) return targetPath;
+
+          final target = File(targetPath);
+          var writeSelectedBytes = true;
+          if (await target.exists()) {
+            final existingBytes = await target.readAsBytes();
+            var identical = existingBytes.length == rawBytes.length;
+            for (var index = 0; identical && index < rawBytes.length; index++) {
+              if (existingBytes[index] != rawBytes[index]) identical = false;
+            }
+            writeSelectedBytes = !identical;
+            if (writeSelectedBytes) {
+              if (!mounted) return null;
+              final replace = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Replace imported document?'),
+                  content: Text(
+                    'A document named "' + name +
+                    '" already exists in the TreeSheets folder. Replace it with the selected file?',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Replace'),
+                    ),
+                  ],
+                ),
+              );
+              if (replace != true) return null;
+            }
+          }
+          if (writeSelectedBytes) {
+            await target.writeAsBytes(rawBytes, flush: true);
+          }
+          filename = targetPath;
+        } catch (e) {
+          if (mounted) _redraw('Could not import TreeSheets document: $e');
+          return null;
+        }
+      } else {
+        filename = await _ask('Open', 'Path of a .cts file', text: '$folder/');
+      }
+    }
+    return filename;
+  }""",
+"""    final files = await _treeSheetsFiles();
+    final recentNames = await _recentTreeSheetsNames();
+    final filesByName = <String, File>{
+      for (final file in files) file.uri.pathSegments.last: file,
+    };
+    final recent = <File>[];
+    for (final name in recentNames) {
+      final file = filesByName[name];
+      if (file != null) recent.add(file);
+      if (recent.length == 5) break;
+    }
+    if (!mounted) return null;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Open'),
+        children: [
+          if (recent.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
+              child: Text('Zuletzt verwendet'),
+            ),
+          for (final file in recent)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, file.path),
+              child: Text(file.uri.pathSegments.last),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, '__all__'),
+            child: const Text('Alle Dokumente…'),
+          ),
+        ],
+      ),
+    );
+    if (choice != '__all__') return choice;
+
+    var query = '';
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setPickerState) {
+          final matches = files.where((file) =>
+              file.uri.pathSegments.last.toLowerCase().contains(query.toLowerCase()))
+              .toList();
+          return AlertDialog(
+            title: const Text('Alle Dokumente'),
+            content: SizedBox(
+              width: 420,
+              height: 440,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Dateiname suchen',
+                    ),
+                    onChanged: (value) => setPickerState(() => query = value),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? const Center(child: Text('Keine Dokumente gefunden'))
+                        : ListView.builder(
+                            itemCount: matches.length,
+                            itemBuilder: (context, index) {
+                              final file = matches[index];
+                              return ListTile(
+                                dense: true,
+                                title: Text(file.uri.pathSegments.last),
+                                onTap: () => Navigator.pop(context, file.path),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Abbrechen'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }""")
+
+replace("mobile/lib/main.dart",
+"""    final open = sheets.where((s) => s.filename == filename).firstOrNull;
+    if (open != null) {
+      _show(open);
+      return open;
+    }""",
+"""    if (Platform.isAndroid) {
+      final root = Directory(await _folder()).absolute.path;
+      final path = File(filename).absolute.path;
+      if (!path.startsWith('$root\${Platform.pathSeparator}')) {
+        _redraw('TreeSheets documents must be stored in $root');
+        return null;
+      }
+    }
+    final open = sheets.where((s) => s.filename == filename).firstOrNull;
+    if (open != null) {
+      _show(open);
+      await _rememberTreeSheetsFile(open.filename);
+      return open;
+    }""")
+
+replace("mobile/lib/main.dart",
+"""    opened != null ? _show(opened, status) : _redraw(status);
+    return opened;""",
+"""    opened != null ? _show(opened, status) : _redraw(status);
+    if (opened != null) await _rememberTreeSheetsFile(opened.filename);
+    return opened;""")
+
+replace("mobile/lib/main.dart",
+"""    var status = sheet.save();
+    if (_ios && status.isEmpty) {""",
+"""    if (Platform.isAndroid && sheet.filename.isNotEmpty) {
+      final root = Directory(await _folder()).absolute.path;
+      final path = File(sheet.filename).absolute.path;
+      if (!path.startsWith('$root${Platform.pathSeparator}')) {
+        _redraw('TreeSheets documents must be saved in $root');
+        return;
+      }
+    }
+    var status = sheet.save();
+    if (_ios && status.isEmpty) {""")
+
+replace("mobile/lib/main.dart",
+"""    _redraw(status.isEmpty ? 'Saved ${sheet.name}' : status);""",
+"""    _redraw(status.isEmpty ? 'Saved ${sheet.name}' : status);
+    if (status.isEmpty) await _rememberTreeSheetsFile(sheet.filename);""")
+
 print("Lobster core patch applied.")
