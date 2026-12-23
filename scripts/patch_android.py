@@ -173,6 +173,51 @@ replace("pubspec.yaml", "flutter:\n\n  # The following line ensures that the Mat
 
   # The following line ensures that the Material Icons font""")
 replace("lib/core.dart", "fontFamily: style & styleFixed != 0 ? 'monospace' : null,", "fontFamily: style & styleFixed != 0 ? 'TreeSheetsMono' : 'TreeSheetsRoboto',")
+
+# Optional display-only dark mode; exporters continue to use original sheet colors.
+replace("android/app/src/main/kotlin/com/strlen/treesheets/MainActivity.kt",
+        '                    "pickLobsterScript" -> {',
+        """                    "getDarkMode" -> result.success(
+                        getSharedPreferences("treesheets", MODE_PRIVATE).getBoolean("dark_mode", false)
+                    )
+                    "setDarkMode" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        getSharedPreferences("treesheets", MODE_PRIVATE)
+                            .edit().putBoolean("dark_mode", enabled).apply()
+                        result.success(true)
+                    }
+                    "pickLobsterScript" -> {""")
+
+replace("lib/main.dart",
+        "Future<void> main(List<String> args) async {",
+        "final _darkMode = ValueNotifier(false);\n\nFuture<void> main(List<String> args) async {")
+replace("lib/main.dart",
+        "  runApp(TreeSheetsApp(args.isEmpty ? null : args.first));\n}\n\nclass TreeSheetsApp extends StatelessWidget {\n  final String? filename;\n  const TreeSheetsApp(this.filename, {super.key});\n\n  @override\n  Widget build(BuildContext context) => MaterialApp(\n    title: 'TreeSheets',\n    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF5B7FA6))),\n    home: SheetPage(filename),\n  );\n}",
+        """  if (Platform.isAndroid) {
+    try {
+      _darkMode.value = await const MethodChannel('treesheets/storage')
+          .invokeMethod<bool>('getDarkMode') ?? false;
+    } catch (_) {}
+  }
+  runApp(TreeSheetsApp(args.isEmpty ? null : args.first));
+}
+
+class TreeSheetsApp extends StatelessWidget {
+  final String? filename;
+  const TreeSheetsApp(this.filename, {super.key});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: _darkMode,
+    builder: (context, darkMode, _) => MaterialApp(
+      title: 'TreeSheets',
+      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF5B7FA6), brightness: Brightness.light)),
+      darkTheme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF5B7FA6), brightness: Brightness.dark)),
+      themeMode: darkMode ? ThemeMode.dark : ThemeMode.light,
+      home: SheetPage(filename),
+    ),
+  );
+}""")
 replace("lib/main.dart", "import 'core.dart';", "import 'core.dart';\nimport 'pdf_export.dart';")
 
 # Bundle deterministic font files from the exact Flutter SDK used for the build.
