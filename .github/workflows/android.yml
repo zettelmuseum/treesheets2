@@ -1,0 +1,53 @@
+name: TreeSheets Android and PDF visual comparison
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Linux visual-test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb poppler-utils python3-pil
+      - name: Fetch upstream
+        run: |
+          git clone https://github.com/aardappel/treesheets.git upstream
+          git -C upstream checkout a35f9e32b5be5c1c21b64195dd7a5b7c29a0f972
+          git -C upstream submodule update --init --recursive
+      - name: Apply Android changes and visual-test mode
+        run: |
+          python3 scripts/patch_android.py upstream
+          python3 scripts/visual_regression_patch.py upstream
+      - name: Build Linux renderer test runner
+        working-directory: upstream/mobile
+        run: flutter build linux --release
+      - name: Render tutorial and PDF for visual comparison
+        run: |
+          mkdir -p visual-regression
+          timeout 600s xvfb-run -a upstream/mobile/build/linux/x64/release/bundle/treesheets --visual-regression "$PWD/visual-regression"
+          pdftoppm -f 1 -singlefile -r 96 -png visual-regression/export.pdf visual-regression/pdf-render
+          python3 scripts/compare_pdf_render.py visual-regression/original.png visual-regression/pdf-render.png visual-regression/diff.png visual-regression/metrics.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: treesheets-pdf-visual-comparison
+          path: visual-regression/
+          if-no-files-found: warn
+      - name: Build ARM64 APK
+        working-directory: upstream/mobile
+        run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: treesheets-arm64
+          path: upstream/mobile/build/app/outputs/flutter-apk/app-release.apk
