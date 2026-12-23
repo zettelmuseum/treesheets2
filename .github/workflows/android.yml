@@ -3,6 +3,11 @@ on:
   push:
   workflow_dispatch:
 
+# Multiple quick corrections should not run several full NDK builds in parallel.
+concurrency:
+  group: treesheets2-android-arm64
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
