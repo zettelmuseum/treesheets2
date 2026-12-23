@@ -1408,4 +1408,83 @@ replace("mobile/lib/main.dart",
                 ),
               MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""")
 
+replace("mobile/lib/main.dart",
+"""    if (filename == '') filename = await _ask('Open', 'Path of a .cts file', text: '$folder/');
+    return filename;
+  }""",
+"""    if (filename == '') {
+      if (Platform.isAndroid) {
+        try {
+          final selected = await const MethodChannel('treesheets/storage')
+              .invokeMapMethod<String, dynamic>('pickTreeSheetsDocument');
+          if (selected == null) return null;
+          final rawName = selected['name'] as String? ?? '';
+          final name = rawName
+              .replaceAll(String.fromCharCode(92), '/')
+              .split('/')
+              .last
+              .trim();
+          if (name.isEmpty || !name.toLowerCase().endsWith('.cts')) {
+            _redraw('The selected file is not a TreeSheets document (.cts): $name');
+            return null;
+          }
+          final rawBytes = selected['bytes'];
+          if (rawBytes is! List<int>) {
+            throw StateError('Android did not return the selected document contents.');
+          }
+
+          final targetPath = '$folder/$name';
+          // If this copy is already open, keep its in-memory state and avoid replacing
+          // a document that may contain unsaved edits.
+          if (sheets.any((s) => s.filename == targetPath)) return targetPath;
+
+          final target = File(targetPath);
+          var writeSelectedBytes = true;
+          if (await target.exists()) {
+            final existingBytes = await target.readAsBytes();
+            var identical = existingBytes.length == rawBytes.length;
+            for (var index = 0; identical && index < rawBytes.length; index++) {
+              if (existingBytes[index] != rawBytes[index]) identical = false;
+            }
+            writeSelectedBytes = !identical;
+            if (writeSelectedBytes) {
+              if (!mounted) return null;
+              final replace = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Replace imported document?'),
+                  content: Text(
+                    'A document named "' + name +
+                    '" already exists in the TreeSheets folder. Replace it with the selected file?',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Replace'),
+                    ),
+                  ],
+                ),
+              );
+              if (replace != true) return null;
+            }
+          }
+          if (writeSelectedBytes) {
+            await target.writeAsBytes(rawBytes, flush: true);
+          }
+          filename = targetPath;
+        } catch (e) {
+          if (mounted) _redraw('Could not import TreeSheets document: $e');
+          return null;
+        }
+      } else {
+        filename = await _ask('Open', 'Path of a .cts file', text: '$folder/');
+      }
+    }
+    return filename;
+  }""")
+
 print("Lobster core patch applied.")

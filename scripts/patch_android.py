@@ -54,6 +54,8 @@ import android.provider.OpenableColumns
 class MainActivity : FlutterActivity() {
     private var lobsterPickerResult: MethodChannel.Result? = null
     private val lobsterPickerRequestCode = 8246
+    private var treeSheetsDocumentPickerResult: MethodChannel.Result? = null
+    private val treeSheetsDocumentPickerRequestCode = 8247
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -73,6 +75,24 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                         result.success(true)
+                    }
+                    "pickTreeSheetsDocument" -> {
+                        if (treeSheetsDocumentPickerResult != null) {
+                            result.error("picker_busy", "A document selection is already active.", null)
+                        } else {
+                            treeSheetsDocumentPickerResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                                putExtra(Intent.EXTRA_TITLE, "Open a TreeSheets document (.cts)")
+                            }
+                            try {
+                                startActivityForResult(intent, treeSheetsDocumentPickerRequestCode)
+                            } catch (e: Exception) {
+                                treeSheetsDocumentPickerResult = null
+                                result.error("picker_failed", e.toString(), null)
+                            }
+                        }
                     }
                     "pickLobsterScript" -> {
                         if (lobsterPickerResult != null) {
@@ -99,6 +119,34 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == treeSheetsDocumentPickerRequestCode) {
+            val callback = treeSheetsDocumentPickerResult
+            treeSheetsDocumentPickerResult = null
+            if (callback == null) return
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                callback.success(null)
+                return
+            }
+            try {
+                val uri = data.data!!
+                val displayName = contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+                val fallbackName = uri.lastPathSegment
+                    ?.substringAfterLast(':')
+                    ?.substringAfterLast('/')
+                    ?.takeIf { it.isNotBlank() } ?: "selected-document"
+                val name = displayName?.takeIf { it.isNotBlank() } ?: fallbackName
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Could not read the selected document.")
+                callback.success(mapOf("name" to name, "bytes" to bytes))
+            } catch (e: Exception) {
+                callback.error("read_failed", e.toString(), null)
+            }
+            return
+        }
         if (requestCode == lobsterPickerRequestCode) {
             val callback = lobsterPickerResult
             lobsterPickerResult = null
