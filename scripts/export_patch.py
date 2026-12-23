@@ -21,6 +21,7 @@ with cap.open("a") as f:
 TS_API const char *ts_export(Core *doc, const char *filename, const char *format) {
     const std::map<std::string, int> formats = {
         {"xml", A_EXPXML}, {"html", A_EXPHTMLT}, {"html-images", A_EXPHTMLTE},
+        {"html-embedded", A_EXPHTMLTI},
         {"html-bullets", A_EXPHTMLB}, {"html-outline", A_EXPHTMLO},
         {"txt", A_EXPTEXT}, {"csv", A_EXPCSV}, {"tsv", A_EXPTSV}
     };
@@ -268,7 +269,9 @@ replace("lib/main.dart", "              MenuItemButton(onPressed: _openSearch, c
                   MenuItemButton(onPressed: _exportPng, child: const Text('PNG image…')),
                   for (final (format, label) in const [
                     ('xml', 'XML'), ('html', 'HTML (tables + styling)'),
-                    ('html-images', 'HTML (with images)'), ('html-bullets', 'HTML (bullets)'),
+                    ('html-images', 'HTML (with images, separate files)'),
+                    ('html-embedded', 'HTML (embedded images, single file)'),
+                    ('html-bullets', 'HTML (bullets)'),
                     ('html-outline', 'HTML (outline)'), ('txt', 'Indented text'),
                     ('csv', 'CSV'), ('tsv', 'TSV'),
                   ])
