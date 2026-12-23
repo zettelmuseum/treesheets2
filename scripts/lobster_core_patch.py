@@ -170,6 +170,12 @@ struct MobileScriptInterface final : script::ScriptInterface {
     std::string status;
     std::string save_path;
     std::string data_dir;
+    std::string agent_result;
+    bool changed = false;
+    Cell *lowestcommonancestor = nullptr;
+    Cell *textundocell = nullptr;
+    std::unique_ptr<Cell> script_clipboard;
+    int script_clipboard_colwidth = 0;
 
     void Attach(Core *document, const char *save, const char *directory) {
         doc = document;
@@ -520,11 +526,11 @@ struct MobileScriptInterface final : script::ScriptInterface {
     void SetImageDisplayScale(int scale) override {
         if (!current || scale <= 0 || scale == 100 || !current->text.image) return;
         auto *old = current->text.image;
+        AddUndoIfNecessary();
         auto image = std::make_unique<Image>(old->hash, old->display_scale / (scale / 100.0),
                                              std::vector<uint8_t>(old->data), old->type);
         current->text.image = image.get();
         sys->imagelist.push_back(std::move(image));
-        AddUndoIfNecessary();
         current->ResetLayout();
         changed = true;
     }
@@ -707,6 +713,15 @@ private:
         textundocell = current;
         doc->AddUndo(current, true, true);
         changed = true;
+    }
+    void FinishChange() {
+        if (!doc) return;
+        if (changed && doc->root) {
+            doc->root->ResetChildren();
+            doc->UpdateLayout();
+        }
+        changed = false;
+        lowestcommonancestor = textundocell = nullptr;
     }
 
 public:
