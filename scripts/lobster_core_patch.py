@@ -114,7 +114,10 @@ target_include_directories(lobster PUBLIC
     ${lobster_SOURCE_DIR}/dev/include
     ${lobster_SOURCE_DIR}/dev/external
     ${lobster_SOURCE_DIR}/dev/external/libtcc)
-target_compile_definitions(lobster PRIVATE "LOBSTER_ENGINE=0")
+# Runtime scripts are compiled to native code at execution time. Lobster disables
+# its JIT by default on Android, which is only suitable for AOT-compiled programs.
+# Explicitly enable its in-process TinyCC backend for the embedded scripting runtime.
+target_compile_definitions(lobster PUBLIC "LOBSTER_ENGINE=0" "VM_JIT_MODE=1")
 
 add_library(lobster-impl STATIC src/lobster_impl.cpp)
 target_link_libraries(lobster-impl PUBLIC lobster)
