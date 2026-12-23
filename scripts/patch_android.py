@@ -218,6 +218,83 @@ class TreeSheetsApp extends StatelessWidget {
     ),
   );
 }""")
+replace("lib/main.dart",
+        """  @override
+  Widget build(BuildContext context) {
+    final size = sheet.size;
+    return Scaffold(""",
+        """  Future<void> _toggleDarkMode() async {
+    final enabled = !_darkMode.value;
+    _darkMode.value = enabled;
+    if (!Platform.isAndroid) return;
+    try {
+      await const MethodChannel('treesheets/storage')
+          .invokeMethod<bool>('setDarkMode', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = sheet.size;
+    return Scaffold(""")
+
+replace("lib/main.dart",
+        """            menuChildren: [
+              MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""",
+        """            menuChildren: [
+              MenuItemButton(
+                leadingIcon: Icon(_darkMode.value ? Icons.dark_mode : Icons.light_mode),
+                onPressed: _toggleDarkMode,
+                child: Text(_darkMode.value ? 'Dark mode: On' : 'Dark mode: Off'),
+              ),
+              MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""")
+
+replace("lib/main.dart",
+        """                              painter: SheetPainter(
+                                ops,
+                                drawnscale * MediaQuery.devicePixelRatioOf(context),
+                              ),""",
+        """                              painter: SheetPainter(
+                                ops,
+                                drawnscale * MediaQuery.devicePixelRatioOf(context),
+                                darkMode: _darkMode.value,
+                              ),""")
+
+replace("lib/main.dart",
+        """  final double scale; // about how many pixels of the screen one of the layout takes
+  SheetPainter(this.ops, this.scale) : super(repaint: _loaded);""",
+        """  final double scale; // about how many pixels of the screen one of the layout takes
+  final bool darkMode;
+  SheetPainter(this.ops, this.scale, {this.darkMode = false}) : super(repaint: _loaded);
+
+  Color _displayColor(int value) {
+    final color = tsColor(value);
+    if (!darkMode) return color;
+    final hsl = HSLColor.fromColor(color);
+    return hsl.withLightness(1.0 - hsl.lightness).toColor();
+  }""")
+
+replace("lib/main.dart",
+        """  TextPainter _text(String s, int size, int style, int color) {
+    if (_texts.length > 5000) _texts.clear();
+    return _texts.putIfAbsent(
+      (s, size, style, color),
+      () => TextPainter(
+        text: TextSpan(text: s, style: fontStyle(size, style, tsColor(color))),""",
+        """  TextPainter _text(String s, int size, int style, int color) {
+    if (_texts.length > 5000) _texts.clear();
+    final displayColor = _displayColor(color);
+    return _texts.putIfAbsent(
+      (s, size, style, displayColor.toARGB32()),
+      () => TextPainter(
+        text: TextSpan(text: s, style: fontStyle(size, style, displayColor)),""")
+
+replace("lib/main.dart", "tsColor(next())", "_displayColor(next())")
+replace("lib/main.dart", "tsColor(textcolor)", "_displayColor(textcolor)")
+replace("lib/main.dart", "const Color(0xFF808080)", "_displayColor(0x808080)")
+replace("lib/main.dart",
+        "  bool shouldRepaint(SheetPainter old) => old.ops != ops;",
+        "  bool shouldRepaint(SheetPainter old) => old.ops != ops || old.darkMode != darkMode;")
 replace("lib/main.dart", "import 'core.dart';", "import 'core.dart';\nimport 'pdf_export.dart';")
 
 # Bundle deterministic font files from the exact Flutter SDK used for the build.
