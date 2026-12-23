@@ -19,6 +19,22 @@ replace("android/app/build.gradle.kts",
         """        targetSdk = flutter.targetSdkVersion
         ndk { abiFilters += "arm64-v8a" }""")
 
+# Exclude any secondary native ABIs from the final APK. The external CMake build can
+# otherwise package extra TreeSheetsCore libraries despite Flutter's arm64 target.
+replace("android/app/build.gradle.kts",
+        "    buildTypes {",
+        """    packaging {
+        jniLibs {
+            excludes += setOf(
+                "**/armeabi-v7a/**",
+                "**/x86/**",
+                "**/x86_64/**"
+            )
+        }
+    }
+
+    buildTypes {""")
+
 replace("android/app/src/main/AndroidManifest.xml",
         '<application',
         '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <application')
