@@ -691,6 +691,7 @@ struct MobileScriptInterface final : script::ScriptInterface {
         return {script::icoord(current->GetX(doc), current->GetY(doc)),
                 script::icoord(current->sx, current->sy)};
     }
+    void Finish() { FinishChange(); }
 
 private:
     std::string JoinPath(std::string_view relative) const {
@@ -764,7 +765,7 @@ static std::string RunMobileLobster(Core *doc, const char *filename, const char 
     try {
         const std::string_view source = code && *code ? std::string_view(code) : std::string_view();
         auto error = script::RunLobster(filename ? filename : "script.lobster", source);
-        mobile_lobster.FinishChange();
+        mobile_lobster.Finish();
         doc->UpdateLayout();
         doc->ScrollIfSelectionOutOfView();
         return error;
