@@ -805,12 +805,17 @@ replace("mobile/android/app/build.gradle.kts",
 """arguments += listOf("-DTREESHEETS_CORE_ONLY=ON", "-DENABLE_IPO=OFF", "-DENABLE_LOBSTER=ON")""")
 
 replace("mobile/lib/core.dart",
+"""import 'package:material_ui/material_ui.dart';""",
+"""import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;""")
+
+replace("mobile/lib/core.dart",
 """var _started = false;""",
-"""final _runLobster = _lib.lookupFunction<
+"""late final _runLobster = _lib.lookupFunction<
   Pointer<Utf8> Function(Pointer, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>),
   Pointer<Utf8> Function(Pointer, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
 >('ts_run_lobster');
-final _lobsterStatus = _lib.lookupFunction<
+late final _lobsterStatus = _lib.lookupFunction<
   Pointer<Utf8> Function(),
   Pointer<Utf8> Function()
 >('ts_lobster_status');
@@ -827,16 +832,19 @@ replace("mobile/lib/core.dart",
   // loads filename from disk; a non-empty source is compiled directly (for bundled examples).
   (String, String) runLobster(
     String filename, String source, String savePath, String dataDirectory,
-  ) => using((arena) {
-    final error = _runLobster(
-      _doc,
-      filename.toNativeUtf8(allocator: arena),
-      source.toNativeUtf8(allocator: arena),
-      savePath.toNativeUtf8(allocator: arena),
-      dataDirectory.toNativeUtf8(allocator: arena),
-    ).toDartString();
-    return (error, _lobsterStatus().toDartString());
-  });
+  ) {
+    if (kIsWeb) return ('Lobster scripting is not included in the web build.', '');
+    return using((arena) {
+      final error = _runLobster(
+        _doc,
+        filename.toNativeUtf8(allocator: arena),
+        source.toNativeUtf8(allocator: arena),
+        savePath.toNativeUtf8(allocator: arena),
+        dataDirectory.toNativeUtf8(allocator: arena),
+      ).toDartString();
+      return (error, _lobsterStatus().toDartString());
+    });
+  }
 
   // Whether the view should scroll to the selection, after what was done since the last call.""")
  
@@ -921,21 +929,22 @@ replace("mobile/lib/main.dart",
 """              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),
               MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""",
 """              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),
-              SubmenuButton(
-                menuChildren: [
-                  MenuItemButton(
-                    onPressed: () => _runLobsterExample('Statistics.lobster'),
-                    child: const Text('Statistics'),
-                  ),
-                  MenuItemButton(
-                    onPressed: () => _runLobsterExample('Export JSON.lobster'),
-                    child: const Text('Export JSON…'),
-                  ),
-                  MenuItemButton(onPressed: _runLobsterFile,
-                    child: const Text('Run script file…')),
-                ],
-                child: const Text('Lobster'),
-              ),
+              if (!kIsWeb)
+                SubmenuButton(
+                  menuChildren: [
+                    MenuItemButton(
+                      onPressed: () => _runLobsterExample('Statistics.lobster'),
+                      child: const Text('Statistics'),
+                    ),
+                    MenuItemButton(
+                      onPressed: () => _runLobsterExample('Export JSON.lobster'),
+                      child: const Text('Export JSON…'),
+                    ),
+                    MenuItemButton(onPressed: _runLobsterFile,
+                      child: const Text('Run script file…')),
+                  ],
+                  child: const Text('Lobster'),
+                ),
               MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""")
 
 write("tests/lobster_core_smoke.cpp", r'''#include <algorithm>
