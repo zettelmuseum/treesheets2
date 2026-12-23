@@ -257,7 +257,7 @@ struct MobileScriptInterface final : script::ScriptInterface {
         auto filename = saveas || doc->filename.empty()
             ? save_path : doc->filename.utf8_string();
         if (filename.empty()) return false;
-        const auto error = doc->Save(wxString::FromUTF8(filename));
+        const auto error = doc->Save(wxString::FromUTF8(filename.c_str()));
         if (error.IsEmpty()) {
             status = "Saved " + filename;
             return true;
@@ -269,7 +269,7 @@ struct MobileScriptInterface final : script::ScriptInterface {
         if (!doc || !filename || !*filename) return false;
         std::string target(filename);
         if (target.find_last_of('.') == std::string::npos) target += ".cts";
-        const auto error = doc->Save(wxString::FromUTF8(target));
+        const auto error = doc->Save(wxString::FromUTF8(target.c_str()));
         if (error.IsEmpty()) {
             status = "Saved " + target;
             return true;
@@ -675,8 +675,21 @@ private:
     }
     void AddUndoIfNecessary(Cell *cell = nullptr) {
         if (!doc) return;
-        doc->AddUndo(cell ? cell : current);
+        if (!cell) cell = current;
         changed = true;
+        if (!cell) return;
+        if (lowestcommonancestor == nullptr) {
+            UpdateLowestCommonAncestor(cell, textundocell == nullptr);
+        } else {
+            for (auto *parent = cell; parent != nullptr; parent = parent->parent) {
+                if (parent == lowestcommonancestor) return;
+            }
+            UpdateLowestCommonAncestor(cell, false);
+        }
+    }
+    void UpdateLowestCommonAncestor(Cell *cell, bool newgeneration) {
+        lowestcommonancestor = cell->parent ? cell->parent : cell;
+        doc->AddUndo(lowestcommonancestor, newgeneration);
     }
     void AddTextUndoIfNecessary() {
         if (!doc || !current || !current->parent) return;
