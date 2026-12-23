@@ -747,7 +747,7 @@ static int64_t MobileTreeSheetsLoader(string_view_nt absfilename, std::string *d
     return static_cast<int64_t>(size);
 }
 
-static inline MobileScriptInterface mobile_lobster;
+static inline MobileScriptInterface *mobile_lobster = nullptr;
 static inline bool mobile_lobster_initialized = false;
 static inline std::string mobile_lobster_init_error;
     static inline std::string mobile_lobster_agent_result;
@@ -755,17 +755,18 @@ static inline std::string mobile_lobster_init_error;
 static std::string RunMobileLobster(Core *doc, const char *filename, const char *code,
                                     const char *savepath, const char *datadir) {
     if (doc == nullptr) return "No active TreeSheets document.";
-    mobile_lobster.Attach(doc, savepath, datadir);
+    if (!mobile_lobster) mobile_lobster = new MobileScriptInterface();
+    mobile_lobster->Attach(doc, savepath, datadir);
     if (!mobile_lobster_initialized) {
         mobile_lobster_init_error = script::InitLobster(
-            &mobile_lobster, mobile_lobster.data_dir.c_str(), "", false, MobileTreeSheetsLoader);
+            mobile_lobster, mobile_lobster->data_dir.c_str(), "", false, MobileTreeSheetsLoader);
         if (!mobile_lobster_init_error.empty()) return mobile_lobster_init_error;
         mobile_lobster_initialized = true;
     }
     try {
         const std::string_view source = code && *code ? std::string_view(code) : std::string_view();
         auto error = script::RunLobster(filename ? filename : "script.lobster", source);
-        mobile_lobster.Finish();
+        mobile_lobster->Finish();
         doc->UpdateLayout();
         doc->ScrollIfSelectionOutOfView();
         return error;
@@ -793,7 +794,7 @@ TS_API const char *ts_run_lobster(Core *doc, const char *filename, const char *c
     return error.c_str();
 }
 TS_API const char *ts_lobster_status() {
-    return treesheets::mobile_lobster.status.c_str();
+    return treesheets::mobile_lobster ? treesheets::mobile_lobster->status.c_str() : "";
 }
 #endif
 
