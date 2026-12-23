@@ -941,6 +941,272 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
     }
   }
 
+  Future<void> _openLobsterEditor(String path) async {
+    final file = File(path);
+    if (!await file.exists()) {
+      if (mounted) _redraw('Script file does not exist: $path');
+      return;
+    }
+    final controller = TextEditingController(text: await file.readAsString());
+    final editorScroll = ScrollController();
+    final gutterScroll = ScrollController();
+    var syncingScroll = false;
+    void syncScroll(ScrollController source, ScrollController target) {
+      if (syncingScroll || !source.hasClients || !target.hasClients) return;
+      syncingScroll = true;
+      final offset = source.offset.clamp(0.0, target.position.maxScrollExtent);
+      target.jumpTo(offset);
+      syncingScroll = false;
+    }
+    void editorMoved() => syncScroll(editorScroll, gutterScroll);
+    void gutterMoved() => syncScroll(gutterScroll, editorScroll);
+    editorScroll.addListener(editorMoved);
+    gutterScroll.addListener(gutterMoved);
+    var output = '';
+    var running = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setEditorState) {
+            final lineCount = '\n'.allMatches(controller.text).length + 1;
+            final screen = MediaQuery.sizeOf(dialogContext);
+            return Dialog(
+              insetPadding: const EdgeInsets.all(12),
+              child: SizedBox(
+                width: min(760.0, screen.width - 24),
+                height: min(680.0, screen.height - 24),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.code, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              path.split(Platform.pathSeparator).last,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(dialogContext).textTheme.titleMedium,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close editor',
+                            onPressed: () => Navigator.pop(dialogContext),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            border: Border.all(
+                              color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: 48,
+                                child: ListView.builder(
+                                  controller: gutterScroll,
+                                  padding: const EdgeInsets.only(top: 8, bottom: 8),
+                                  itemExtent: 18.85,
+                                  itemCount: lineCount,
+                                  itemBuilder: (context, index) => SizedBox(
+                                    height: 18.85,
+                                    child: Text(
+                                      '\${index + 1}',
+                                      textAlign: TextAlign.right,
+                                      style: const TextStyle(
+                                        fontFamily: 'TreeSheetsMono',
+                                        fontSize: 12,
+                                        height: 1.45,
+                                        color: Color(0xFF89929C),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VerticalDivider(
+                                width: 1,
+                                thickness: 1,
+                                color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                              ),
+                              Expanded(
+                                child: TextField(
+                                  controller: controller,
+                                  scrollController: editorScroll,
+                                  expands: true,
+                                  minLines: null,
+                                  maxLines: null,
+                                  keyboardType: TextInputType.multiline,
+                                  textAlignVertical: TextAlignVertical.top,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  smartDashesType: SmartDashesType.disabled,
+                                  smartQuotesType: SmartQuotesType.disabled,
+                                  style: const TextStyle(
+                                    fontFamily: 'TreeSheetsMono',
+                                    fontSize: 13,
+                                    height: 1.45,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    border: InputBorder.none,
+                                    contentPadding: EdgeInsets.fromLTRB(12, 8, 12, 8),
+                                  ),
+                                  onChanged: (_) => setEditorState(() {}),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (output.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 112),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Theme.of(dialogContext).colorScheme.outlineVariant,
+                            ),
+                          ),
+                          child: SingleChildScrollView(
+                            child: SelectableText(
+                              output,
+                              style: TextStyle(
+                                fontFamily: 'TreeSheetsMono',
+                                fontSize: 12,
+                                color: output.startsWith('Error') ||
+                                        output.startsWith('Run failed') ||
+                                        output.startsWith('Save failed')
+                                    ? Theme.of(dialogContext).colorScheme.error
+                                    : Theme.of(dialogContext).colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '\${lineCount} lines',
+                              style: Theme.of(dialogContext).textTheme.bodySmall,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: running ? null : () => Navigator.pop(dialogContext),
+                            child: const Text('Close'),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: running ? null : () async {
+                              try {
+                                await file.writeAsString(controller.text, flush: true);
+                                setEditorState(() => output = 'Saved \${file.path}');
+                              } catch (e) {
+                                setEditorState(() => output = 'Save failed: $e');
+                              }
+                            },
+                            icon: const Icon(Icons.save_outlined),
+                            label: const Text('Save'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: running ? null : () async {
+                              setEditorState(() {
+                                running = true;
+                                output = 'Running…';
+                              });
+                              try {
+                                final (error, status) = sheet.runLobster(
+                                  file.path, controller.text, '', await _folder(),
+                                );
+                                if (mounted) {
+                                  _redraw(error.isNotEmpty ? error :
+                                      status.isNotEmpty ? status : 'Lobster script finished');
+                                }
+                                setEditorState(() {
+                                  output = error.isNotEmpty
+                                      ? 'Run failed:\n$error'
+                                      : status.isNotEmpty ? status : 'Script finished successfully.';
+                                });
+                              } catch (e) {
+                                setEditorState(() => output = 'Run failed: $e');
+                              } finally {
+                                setEditorState(() => running = false);
+                              }
+                            },
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Run'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      editorScroll.removeListener(editorMoved);
+      gutterScroll.removeListener(gutterMoved);
+      editorScroll.dispose();
+      gutterScroll.dispose();
+      controller.dispose();
+    }
+  }
+
+  Future<void> _editLobsterFile() async {
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: [const XTypeGroup(label: 'Lobster scripts', extensions: ['lobster'])],
+        initialDirectory: await _folder(),
+      );
+      if (file != null) await _openLobsterEditor(file.path);
+    } catch (e) {
+      if (mounted) _redraw('Could not open Lobster script: $e');
+    }
+  }
+
+  Future<void> _newLobsterFile() async {
+    final entered = await _ask('New Lobster script', 'Filename', text: 'script.lobster');
+    if (entered == null || entered.trim().isEmpty) return;
+    if (entered.contains('/') || entered.contains(String.fromCharCode(92))) {
+      _redraw('Please enter a filename, not a path');
+      return;
+    }
+    final name = entered.toLowerCase().endsWith('.lobster') ? entered : '$entered.lobster';
+    final path = (await _folder()) + '/' + name;
+    final file = File(path);
+    if (await file.exists()) {
+      _redraw('A script with that name already exists');
+      return;
+    }
+    try {
+      await file.writeAsString('// Lobster script\n\n', flush: true);
+      await _openLobsterEditor(path);
+    } catch (e) {
+      if (mounted) _redraw('Could not create Lobster script: $e');
+    }
+  }
+
   Future<void> _testLobsterExamples() async {
     final testSheet = Sheet.create(3, 3);
     final testPath = (await _folder()) + '/.treesheets-lobster-selftest.json';
@@ -1013,6 +1279,10 @@ replace("mobile/lib/main.dart",
                       onPressed: () => _runLobsterExample('Export JSON.lobster'),
                       child: const Text('Export JSON…'),
                     ),
+                    MenuItemButton(onPressed: _newLobsterFile,
+                      child: const Text('New script…')),
+                    MenuItemButton(onPressed: _editLobsterFile,
+                      child: const Text('Edit script…')),
                     MenuItemButton(onPressed: _runLobsterFile,
                       child: const Text('Run script file…')),
                     MenuItemButton(onPressed: _testLobsterExamples,
