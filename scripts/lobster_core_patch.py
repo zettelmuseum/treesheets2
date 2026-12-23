@@ -361,11 +361,8 @@ for name in ("Statistics.lobster", "Export JSON.lobster"):
     shutil.copyfile(source, asset_dir / name)
 
 replace("mobile/pubspec.yaml",
-"""flutter:
-
-  # The following line ensures that the Material Icons font is""",
-"""flutter:
-  assets:
+"""  # The following line ensures that the Material Icons font is""",
+"""  assets:
     - assets/lobster/
 
   # The following line ensures that the Material Icons font is""")
