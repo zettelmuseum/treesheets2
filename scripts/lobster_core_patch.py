@@ -139,6 +139,19 @@ custom_names = {
     "GoToColumnRow", "GetText", "GetNote", "GetFormula", "SetStatusMessage",
     "GetFileNameFromUser", "GetFileName", "GetOpenFileNames", "GetVersion",
     "GetExecutablePath", "GetDataPath", "GetDocPath", "IsGrid", "IsModified",
+    "LoadDocument", "NewDocument", "SaveDocument", "SaveDocumentAs", "SetPassword",
+    "SetAutoExport", "GetAutoExport", "SelectCurrent", "SelectRange", "SortSelection",
+    "SetFormula", "SetText", "SetNote", "CreateGrid", "InsertColumn", "InsertRow",
+    "SetRowText", "Delete", "SetBackgroundColor", "SetTextColor", "SetTextFiltered",
+    "IsTextFiltered", "SetBorderColor", "GetRelativeSize", "SetRelativeSize", "SetStyle",
+    "GetStyle", "SetSpanStyle", "GetSpanStyle", "SetSpanTextColor", "GetSpanTextColor",
+    "SetLink", "GetLink", "SetTextAlignment", "GetTextAlignment", "SetVerticalAlignment",
+    "GetVerticalAlignment", "GetRenderStyle", "IsVerticalLayout", "GetColWidth", "SetColWidth",
+    "SetAgentResult", "CloseAgentSocket", "SetWindowSize", "GetLastEdit", "IsTag", "HasImage",
+    "SetImageDisplayScale", "RemoveImage", "SetImage", "Undo", "Redo", "GetCellType",
+    "IsFolded", "SetFolded", "GetBackgroundColor", "GetTextColor", "GetBorderColor",
+    "FindExact", "CopyCurrent", "PasteIntoCurrent", "GetSubtreeText", "SetCellType",
+    "Evaluate", "GridNumbers", "GetPath", "GoToPath", "FindText", "ExportImage", "ScreenRect",
 }
 stubs = []
 for return_type, name, args in methods:
@@ -232,12 +245,468 @@ struct MobileScriptInterface final : script::ScriptInterface {
     std::string GetDocPath(std::string_view relpath) override { return JoinPath(relpath); }
     bool IsGrid() override { return current && current->grid != nullptr; }
     bool IsModified() override { return doc && doc->modified; }
+    bool LoadDocument(const char *filename, const char *password) override {
+        if (!doc || !filename || !*filename) return false;
+        wxFFileInputStream stream(wxString::FromUTF8(filename));
+        if (!stream.IsOk()) return false;
+        Core::Loaded loaded;
+        wxString pass = password ? wxString::FromUTF8(password) : wxString();
+        const auto error = doc->Read(stream, password ? &pass : nullptr,
+            [](bool, wxString &) { return false; }, loaded);
+        if (!error.IsEmpty()) return false;
+        doc->filename = wxString::FromUTF8(filename);
+        doc->InitCellSelect(loaded.selected, loaded.xs, loaded.ys);
+        if (loaded.zoomlevel != 0) doc->Zoom(loaded.zoomlevel, true);
+        current = doc->root.get();
+        FinishChange();
+        return true;
+    }
+    void NewDocument(int cols, int rows) override {
+        if (!doc || cols < 1 || rows < 1 ||
+            static_cast<int64_t>(cols) * rows > script::max_new_grid_cells) return;
+        doc->root = Core::NewRoot(cols, rows);
+        doc->filename.clear();
+        doc->InitCellSelect(nullptr, 1, 1);
+        current = doc->root.get();
+        lowestcommonancestor = textundocell = nullptr;
+        changed = true;
+        FinishChange();
+    }
+    bool SaveDocument(bool saveas) override {
+        if (!doc) return false;
+        auto filename = saveas || doc->filename.empty()
+            ? save_path : doc->filename.utf8_string();
+        if (filename.empty()) return false;
+        const auto error = doc->Save(wxString::FromUTF8(filename));
+        if (error.IsEmpty()) {
+            status = "Saved " + filename;
+            return true;
+        }
+        status = error.utf8_string();
+        return false;
+    }
+    bool SaveDocumentAs(const char *filename) override {
+        if (!doc || !filename || !*filename) return false;
+        std::string target(filename);
+        if (target.find_last_of('.') == std::string::npos) target += ".cts";
+        const auto error = doc->Save(wxString::FromUTF8(target));
+        if (error.IsEmpty()) {
+            status = "Saved " + target;
+            return true;
+        }
+        status = error.utf8_string();
+        return false;
+    }
+    bool SetPassword(const char *) override {
+        status = "Setting document passwords is not available in the mobile Core.";
+        return false;
+    }
+    void SetAutoExport(int html, bool pdf) override {
+        if (!doc) return;
+        doc->autohtmlexport = html;
+        doc->autopdfexport = pdf;
+        doc->modified = true;
+    }
+    std::pair<int, bool> GetAutoExport() override {
+        return doc ? std::pair<int, bool>(doc->autohtmlexport, doc->autopdfexport)
+                   : std::pair<int, bool>(0, false);
+    }
+    void SelectCurrent() override {
+        if (doc && current && current->parent)
+            doc->SetSelect(current->parent->grid->FindCell(current));
+    }
+    void SelectRange(int x, int y, int xs, int ys) override {
+        if (!doc || !current || !current->grid || x < 0 || y < 0 || xs < 1 || ys < 1 ||
+            x + xs > current->grid->xs || y + ys > current->grid->ys) return;
+        doc->SetSelect(Selection(current->grid, x, y, xs, ys));
+    }
+    bool SortSelection(bool descending) override {
+        if (!doc || !doc->selected.grid ||
+            (doc->selected.xs != 1 && doc->selected.ys <= 1)) return false;
+        AddUndoIfNecessary(doc->selected.grid->cell);
+        doc->selected.grid->Sort(doc->selected, descending);
+        changed = true;
+        return true;
+    }
+    void SetFormula(std::string_view value) override {
+        if (!current || !current->parent) return;
+        AddTextUndoIfNecessary();
+        if (!value.empty())
+            current->text.SetText(wxString::FromUTF8(value.data(), value.size()));
+        current->celltype = value.empty() ? CT_DATA : CT_FORMULA;
+        current->formula = nullptr;
+        current->SyncFormula();
+        doc->formulasdirty = true;
+        changed = true;
+    }
+    void SetText(std::string_view value) override {
+        if (!current || !current->parent) return;
+        AddTextUndoIfNecessary();
+        current->text.SetText(wxString::FromUTF8(value.data(), value.size()));
+        if (current->celltype == CT_FORMULA) current->celltype = CT_DATA;
+        current->SyncFormula();
+        changed = true;
+    }
+    void SetNote(std::string_view value) override {
+        if (!current || !current->parent) return;
+        AddUndoIfNecessary();
+        current->note = wxString::FromUTF8(value.data(), value.size());
+        changed = true;
+    }
+    void CreateGrid(int cols, int rows) override {
+        if (!current || cols < 1 || rows < 1 ||
+            static_cast<int64_t>(cols) * rows > script::max_new_grid_cells) return;
+        AddUndoIfNecessary();
+        current->AddGrid(cols, rows);
+        changed = true;
+    }
+    void InsertColumn(int x, bool likenext) override {
+        if (!current || !current->grid || x < 0 || x > current->grid->xs) return;
+        AddUndoIfNecessary();
+        current->grid->InsertCells(x, -1, 1, 0, nullptr, likenext);
+        changed = true;
+    }
+    void InsertRow(int y, bool likenext) override {
+        if (!current || !current->grid || y < 0 || y > current->grid->ys) return;
+        AddUndoIfNecessary();
+        current->grid->InsertCells(-1, y, 0, 1, nullptr, likenext);
+        changed = true;
+    }
+    void SetRowText(int y, const std::vector<std::string_view> &values) override {
+        if (!current || !current->grid || y < 0 || y >= current->grid->ys ||
+            values.size() > static_cast<size_t>(current->grid->xs)) return;
+        AddUndoIfNecessary();
+        for (size_t x = 0; x < values.size(); x++) {
+            auto *cell = current->grid->C(static_cast<int>(x), y).get();
+            cell->text.SetText(wxString::FromUTF8(values[x].data(), values[x].size()));
+            if (cell->celltype == CT_FORMULA) cell->celltype = CT_DATA;
+            cell->SyncFormula();
+        }
+        changed = true;
+    }
+    void Delete(int x, int y, int xs, int ys) override {
+        if (!current || !current->grid || x < 0 || y < 0 || xs < 1 || ys < 1 ||
+            x + xs > current->grid->xs || y + ys > current->grid->ys) return;
+        AddUndoIfNecessary();
+        Selection selection(current->grid, x, y, xs, ys);
+        current->grid->MultiCellDeleteSub(doc, selection);
+        doc->SetSelect(Selection());
+        doc->Zoom(-1, true);
+        changed = true;
+    }
+    void SetBackgroundColor(uint32_t color, bool recursive) override {
+        if (!current) return;
+        AddUndoIfNecessary();
+        current->ForCells(recursive, [&](Cell *cell) { cell->cellcolor = color; });
+        changed = true;
+    }
+    void SetTextColor(uint32_t color, bool recursive) override {
+        if (!current) return;
+        AddUndoIfNecessary();
+        current->ForCells(recursive, [&](Cell *cell) { cell->textcolor = color; });
+        changed = true;
+    }
+    void SetTextFiltered(bool filtered) override {
+        if (!current || !current->parent) return;
+        AddUndoIfNecessary();
+        current->text.filtered = filtered;
+        changed = true;
+    }
+    bool IsTextFiltered() override { return current && current->text.filtered; }
+    void SetBorderColor(uint32_t color, bool recursive) override {
+        if (!current || !current->grid) return;
+        AddUndoIfNecessary();
+        current->ForCells(recursive, [&](Cell *cell) {
+            if (cell->grid) cell->grid->bordercolor = color;
+        });
+        changed = true;
+    }
+    int GetRelativeSize() override { return current ? -current->text.relsize : 0; }
+    void SetRelativeSize(int size) override {
+        if (!current) return;
+        AddTextUndoIfNecessary();
+        current->text.relsize = -std::clamp(size, -10, 10);
+        changed = true;
+    }
+    void SetStyle(int style) override {
+        if (!current) return;
+        AddTextUndoIfNecessary();
+        current->text.stylebits = style;
+        current->text.runs.clear();
+        changed = true;
+    }
+    int GetStyle() override { return current ? current->text.stylebits : 0; }
+    int TextPos(int utf8pos) {
+        if (!current) return 0;
+        const auto text = current->text.t.utf8_string();
+        return static_cast<int>(wxString::FromUTF8(
+            text.data(), std::min<size_t>(std::max(utf8pos, 0), text.size())).Len());
+    }
+    void SetSpanStyle(int start, int size, int style) override {
+        if (!current) return;
+        AddTextUndoIfNecessary();
+        auto &text = current->text;
+        text.runs.Modify(TextPos(start), TextPos(start + size), static_cast<int>(text.t.Len()),
+                         text.stylebits, [&](TextRun &run) { run.stylebits = style; });
+        text.CheckRuns();
+        changed = true;
+    }
+    int GetSpanStyle(int pos) override {
+        if (!current) return 0;
+        auto *run = current->text.runs.At(TextPos(pos));
+        return run ? run->stylebits : current->text.stylebits;
+    }
+    void SetSpanTextColor(int start, int size, uint32_t color) override {
+        if (!current) return;
+        AddTextUndoIfNecessary();
+        current->text.SetRunColor(color, TextPos(start), TextPos(start + size));
+        changed = true;
+    }
+    uint32_t GetSpanTextColor(int pos) override {
+        if (!current) return 0;
+        auto *run = current->text.runs.At(TextPos(pos));
+        return run && run->hascolor ? run->color : current->textcolor;
+    }
+    void SetLink(int start, int size, std::string_view target, bool internal) override {
+        if (!current) return;
+        AddTextUndoIfNecessary();
+        auto &text = current->text;
+        text.links.Set(TextPos(start), TextPos(start + size), static_cast<int>(text.t.Len()),
+                       internal, wxString::FromUTF8(target.data(), target.size()));
+        text.CheckRuns();
+        changed = true;
+    }
+    std::pair<std::string, bool> GetLink(int pos) override {
+        if (!current) return {};
+        auto *link = current->text.links.At(TextPos(pos));
+        return link ? std::pair(link->target.utf8_string(), link->internal)
+                    : std::pair(std::string(), false);
+    }
+    void SetTextAlignment(int align) override {
+        if (!current) return;
+        AddUndoIfNecessary();
+        current->textalign = align;
+        changed = true;
+    }
+    int GetTextAlignment() override { return current ? current->textalign : 0; }
+    void SetVerticalAlignment(int align) override {
+        if (!current) return;
+        AddUndoIfNecessary();
+        current->vertalign = align;
+        changed = true;
+    }
+    int GetVerticalAlignment() override { return current ? current->vertalign : 0; }
+    int GetRenderStyle() override { return current ? current->drawstyle : 0; }
+    bool IsVerticalLayout() override { return current && current->verticaltextandgrid; }
+    int GetColWidth() override {
+        return current && current->parent ? current->parent->grid->GetColWidth(current) : 0;
+    }
+    void SetColWidth(int width) override {
+        if (!current || !current->parent) return;
+        AddUndoIfNecessary(current->parent);
+        current->parent->grid->SetColWidth(current, std::max(width, g_min_colwidth));
+        changed = true;
+    }
+    void SetAgentResult(std::string_view result) override {
+        agent_result.assign(result.data(), result.size());
+    }
+    void CloseAgentSocket() override {}
+    void SetWindowSize(int, int) override {}
+    int64_t GetLastEdit() override {
+        return current ? current->text.lastedit.GetValue().GetValue() : 0;
+    }
+    bool IsTag() override { return current && current->IsTag(doc); }
+    bool HasImage() override { return current && current->text.image != nullptr; }
+    void SetImageDisplayScale(int scale) override {
+        if (!current || scale <= 0 || scale == 100 || !current->text.image) return;
+        auto *old = current->text.image;
+        auto image = std::make_unique<Image>(old->hash, old->display_scale / (scale / 100.0),
+                                             std::vector<uint8_t>(old->data), old->type);
+        current->text.image = image.get();
+        sys->imagelist.push_back(std::move(image));
+        AddUndoIfNecessary();
+        current->ResetLayout();
+        changed = true;
+    }
+    void RemoveImage() override {
+        if (!current) return;
+        AddUndoIfNecessary();
+        current->text.image = nullptr;
+        changed = true;
+    }
+    bool SetImage(std::string_view filename) override {
+        if (!current || !current->parent || filename.empty()) return false;
+        size_t size = 0;
+        const std::string path(filename);
+        auto *buffer = reinterpret_cast<uint8_t *>(loadfile(path.c_str(), &size));
+        if (!buffer) return false;
+        std::vector<uint8_t> data(buffer, buffer + size);
+        free(buffer);
+        SelectCurrent();
+        const auto error = doc->SetImage(std::move(data), 400);
+        changed = true;
+        return error.IsEmpty();
+    }
+    bool Undo() override {
+        if (!doc || doc->undolist.empty()) return false;
+        doc->Undo(doc->undolist, doc->redolist);
+        current = doc->root.get();
+        lowestcommonancestor = textundocell = nullptr;
+        changed = true;
+        return true;
+    }
+    bool Redo() override {
+        if (!doc || doc->redolist.empty()) return false;
+        doc->Undo(doc->redolist, doc->undolist, true);
+        current = doc->root.get();
+        lowestcommonancestor = textundocell = nullptr;
+        changed = true;
+        return true;
+    }
+    int GetCellType() override { return current ? current->celltype : CT_DATA; }
+    bool IsFolded() override { return current && current->grid && current->grid->folded; }
+    void SetFolded(bool folded) override {
+        if (!current || !current->grid) return;
+        AddUndoIfNecessary();
+        current->grid->folded = folded;
+        changed = true;
+    }
+    uint32_t GetBackgroundColor() override { return current ? current->cellcolor : 0; }
+    uint32_t GetTextColor() override { return current ? current->textcolor : 0; }
+    uint32_t GetBorderColor() override {
+        return current && current->grid ? current->grid->bordercolor : 0;
+    }
+    bool FindExact(std::string_view text) override {
+        if (!current) return false;
+        auto *found = current->FindExact(wxString::FromUTF8(text.data(), text.size()));
+        if (!found) return false;
+        current = found;
+        return true;
+    }
+    void CopyCurrent() override {
+        if (!current) return;
+        script_clipboard = current->Clone(nullptr);
+        script_clipboard_colwidth = current->ColWidth();
+    }
+    bool PasteIntoCurrent() override {
+        if (!doc || !script_clipboard || !current || !current->parent) return false;
+        auto selection = current->parent->grid->FindCell(current);
+        if (!selection.grid) return false;
+        AddUndoIfNecessary();
+        auto *parent = current->parent;
+        const int x = selection.x, y = selection.y;
+        current->Paste(doc, script_clipboard.get(), selection, PASTE_FIT, script_clipboard_colwidth);
+        current = parent->grid->C(x, y).get();
+        changed = true;
+        return true;
+    }
+    std::string GetSubtreeText(int format) override { return CellText(current, format); }
+    std::string CellText(Cell *cell, int format) {
+        if (!cell) return {};
+        if (format == 3) return CellJSON(cell);
+        if (!cell->grid) return cell->text.t.utf8_string();
+        const int export_format = format == 1 ? A_EXPCSV : (format == 2 ? A_EXPXML : A_EXPTEXT);
+        return cell->grid->ToText(0, Selection(), export_format, doc, false, cell).utf8_string();
+    }
+    std::string CellJSON(Cell *cell) {
+        std::string result = "\"";
+        for (unsigned char ch : cell->text.t.utf8_string()) {
+            if (ch < 0x20) result += wxString::Format("\\u%04x", ch).utf8_string();
+            else {
+                if (ch == '"' || ch == '\\') result += '\\';
+                result += static_cast<char>(ch);
+            }
+        }
+        result += "\"";
+        if (!cell->grid) return result;
+        result = "{\"text\": " + result + ", \"grid\": [";
+        for (int y = 0; y < cell->grid->ys; y++) {
+            result += y ? ", [" : "[";
+            for (int x = 0; x < cell->grid->xs; x++)
+                result += (x ? ", " : "") + CellJSON(cell->grid->C(x, y).get());
+            result += "]";
+        }
+        return result + "]}";
+    }
+    void SetCellType(int type) override {
+        if (!current || type < CT_DATA || type > CT_FORMULA) return;
+        AddUndoIfNecessary();
+        current->celltype = type == CT_CODE ? sys->evaluator.InferCellType(current->text) : type;
+        current->SyncFormula();
+        doc->formulasdirty = true;
+        changed = true;
+    }
+    std::string Evaluate(int format) override {
+        if (!doc || !current) return {};
+        AddUndoIfNecessary();
+        doc->RecalcFormulas();
+        auto result = current->Eval(sys->evaluator);
+        sys->evaluator.ClearVars();
+        changed = true;
+        return result ? CellText(result.get(), format) : std::string();
+    }
+    std::vector<double> GridNumbers() override {
+        return current && current->grid ? current->grid->Numbers() : std::vector<double>();
+    }
+    static std::vector<int> PathOf(Cell *cell) {
+        std::vector<int> path;
+        for (; cell && cell->parent; cell = cell->parent) {
+            auto selection = cell->parent->grid->FindCell(cell);
+            path.insert(path.begin(), selection.x + selection.y * selection.grid->xs);
+        }
+        return path;
+    }
+    std::vector<int> GetPath() override { return PathOf(current); }
+    int GoToPath(const std::vector<int> &path) override {
+        if (!doc) return 0;
+        auto *cell = doc->root.get();
+        for (int i = 0; i < static_cast<int>(path.size()); i++) {
+            if (!cell->grid || path[i] < 0 || path[i] >= cell->grid->xs * cell->grid->ys)
+                return i;
+            cell = cell->grid->cells[path[i]].get();
+        }
+        current = cell;
+        return -1;
+    }
+    std::vector<std::vector<int>> FindText(std::string_view value, bool ignorecase) override {
+        if (!current) return {};
+        auto needle = wxString::FromUTF8(value.data(), value.size());
+        if (ignorecase) needle.MakeLower();
+        std::vector<std::vector<int>> paths;
+        current->ForCells(true, [&](Cell *cell) {
+            if ((ignorecase ? cell->text.t.Lower() : cell->text.t).Find(needle) >= 0)
+                paths.push_back(PathOf(cell));
+        });
+        return paths;
+    }
+    bool ExportImage(std::string_view) override { return false; }
+    script::ibox ScreenRect() override {
+        if (!doc || !current) return {};
+        return {script::icoord(current->GetX(doc), current->GetY(doc)),
+                script::icoord(current->sx, current->sy)};
+    }
 
 private:
     std::string JoinPath(std::string_view relative) const {
         if (data_dir.empty()) return std::string(relative);
         if (relative.empty()) return data_dir;
         return data_dir + "/" + std::string(relative);
+    }
+    void AddUndoIfNecessary(Cell *cell = nullptr) {
+        if (!doc) return;
+        doc->AddUndo(cell ? cell : current);
+        changed = true;
+    }
+    void AddTextUndoIfNecessary() {
+        if (!doc || !current || !current->parent) return;
+        if (textundocell == current) return;
+        if (lowestcommonancestor || textundocell || doc->LastUndoSameCellTextEdit(current)) {
+            AddUndoIfNecessary();
+            return;
+        }
+        textundocell = current;
+        doc->AddUndo(current, true, true);
+        changed = true;
     }
 
 public:
@@ -265,6 +734,7 @@ static int64_t MobileTreeSheetsLoader(string_view_nt absfilename, std::string *d
 static inline MobileScriptInterface mobile_lobster;
 static inline bool mobile_lobster_initialized = false;
 static inline std::string mobile_lobster_init_error;
+    static inline std::string mobile_lobster_agent_result;
 
 static std::string RunMobileLobster(Core *doc, const char *filename, const char *code,
                                     const char *savepath, const char *datadir) {
@@ -279,6 +749,7 @@ static std::string RunMobileLobster(Core *doc, const char *filename, const char 
     try {
         const std::string_view source = code && *code ? std::string_view(code) : std::string_view();
         auto error = script::RunLobster(filename ? filename : "script.lobster", source);
+        mobile_lobster.FinishChange();
         doc->UpdateLayout();
         doc->ScrollIfSelectionOutOfView();
         return error;
