@@ -161,3 +161,7 @@ replace("lib/main.dart", "  void _new() => _show(Sheet.create(3, 3));", """  Fut
 replace("lib/main.dart",
         "              MenuItemButton(onPressed: _openSearch, child: const Text('Search')),",
         "              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),\n              MenuItemButton(onPressed: _openSearch, child: const Text('Search')),")
+
+
+# Add the in-process Lobster interpreter and app entry points (no server).
+exec((Path(__file__).parent / "lobster_core_patch.py").read_text())
