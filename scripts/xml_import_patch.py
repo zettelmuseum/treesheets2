@@ -18,7 +18,7 @@ marker = "// The C functions a frontend other than wxWidgets' (see mobile/) uses
 if s.count(marker) != 1:
     raise RuntimeError("Could not locate capi.h header marker")
 s = s.replace(marker, "#include <wx/xml/xml.h>\n\n" + marker)
-s += "\nusing namespace treesheets;\n"
+s += "\nnamespace treesheets {\n"
 s += r'''
 
 // The original TreeSheets XML importer, adapted from System::Import for the headless core.
@@ -190,6 +190,7 @@ TS_API Core *ts_import_xml(const char *filename, int attributes_too, const char 
     return doc.release();
 }
 '''
+s += "\n} // namespace treesheets\n"
 cap.write_text(s)
 
 core = p / "lib/core.dart"
