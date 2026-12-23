@@ -30,29 +30,24 @@ Die Android-Anpassungen werden durch `scripts/patch_android.py` und `scripts/exp
 4. Gerätetest auf ARM64 und Android 14.
 
 
-## Lobster scripting in the app
+## Lobster scripting in der Android-App
 
-The Android/Flutter frontend runs the official Lobster VM **in-process** as part of
-`libTreeSheetsCore.so`. The app calls it synchronously through the native FFI bridge
-and passes the currently open Core document to the TreeSheets scripting bindings.
-There is no scripting server, listening socket, helper process, or agent endpoint in
-the mobile build. The desktop-only `TreeSheetsScriptImpl` and agent server remain in
-the GUI build; the mobile build uses `src/mobile_lobster_impl.h`.
+Lobster wird als native Bibliothek direkt in `libTreeSheetsCore.so` eingebunden.
+Die Flutter-App ruft die Laufzeit über FFI im selben Prozess auf und übergibt das
+aktuell geöffnete Dokument. Es gibt keinen Scripting-Server, keinen separaten
+Lobster-Prozess und keine Agent-/Socket-Schnittstelle in der Android-App.
 
-The runtime is built from Lobster `v2026.9`, matching the official upstream
-`cmake/Lobster.cmake` version and SHA-256. Its `std` modules are embedded in
-`TreeSheetsCore`, so imports such as `import std` work without shipping a separate
-Lobster executable.
+Verwendet wird Lobster `v2026.9`, entsprechend der offiziellen TreeSheets-Version
+in `cmake/Lobster.cmake`. Die benötigten Standardmodule werden in die native
+Bibliothek eingebettet; `import std` benötigt daher keine separate Installation.
 
-The app menu contains a **Lobster** submenu with the official upstream examples
-`Statistics.lobster` and `Export JSON.lobster`, plus a picker for user scripts.
-The export example receives its destination path from the app's save-name dialog.
+Das Menü **Lobster** enthält die offiziellen Beispiele `Statistics.lobster` und
+`Export JSON.lobster` sowie einen Dateiauswahldialog für eigene `.lobster`-Skripte.
+Der JSON-Export verwendet den appseitigen Dateinamen-Dialog.
 
-### Native verification
+Unter **Lobster → Test official examples** werden beide offiziellen Beispiele
+auf dem Android-Gerät gegen ein temporäres TreeSheets-Dokument ausgeführt. Der
+Test prüft die Statistik-Ausgabe und den erzeugten JSON-Inhalt und entfernt
+anschließend die temporäre Datei.
 
-On the Linux CI runner, a headless C API smoke test builds `TreeSheetsCore`, creates
-a document containing `alpha`, runs the official `Statistics.lobster` against the
-selection, then runs `Export JSON.lobster` and verifies the JSON file contains that
-cell text. This tests the same in-process native adapter used by the app, rather
-than a standalone Lobster command or server. The Android ARM64 APK build also
-compiles the Lobster runtime into the app's native library.
+Es wird ausschließlich die Android-App für `arm64-v8a` als APK gebaut.
