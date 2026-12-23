@@ -16,7 +16,8 @@ def replace(path, old, new):
 
 replace("android/app/build.gradle.kts",
         "        targetSdk = flutter.targetSdkVersion",
-        "        targetSdk = flutter.targetSdkVersion\\n        ndk { abiFilters += \"arm64-v8a\" }")
+        """        targetSdk = flutter.targetSdkVersion
+        ndk { abiFilters += "arm64-v8a" }""")
 
 replace("android/app/src/main/AndroidManifest.xml",
         '<application',
