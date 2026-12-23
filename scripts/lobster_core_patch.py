@@ -1504,7 +1504,7 @@ replace("mobile/lib/main.dart",
   }
 
   Future<List<String>> _recentTreeSheetsNames() async {
-    final file = File('\${await _folder()}/.treesheets-recent');
+    final file = File('${await _folder()}/.treesheets-recent');
     if (!await file.exists()) return <String>[];
     try {
       return (await file.readAsLines()).where((name) =>
@@ -1521,14 +1521,14 @@ replace("mobile/lib/main.dart",
     if (!Platform.isAndroid) return;
     final folder = Directory(await _folder()).absolute.path;
     final path = File(filename).absolute.path;
-    if (!path.startsWith('$folder\${Platform.pathSeparator}')) return;
+    if (!path.startsWith('$folder${Platform.pathSeparator}')) return;
     final name = File(path).uri.pathSegments.last;
     if (!name.toLowerCase().endsWith('.cts')) return;
     final names = await _recentTreeSheetsNames();
     names.remove(name);
     names.insert(0, name);
     await File('$folder/.treesheets-recent')
-        .writeAsString(names.take(30).join('\\n'), flush: true);
+        .writeAsString(names.take(30).join('\n'), flush: true);
   }
 
   Future<String?> _fileToOpen() async {""")
@@ -1729,7 +1729,7 @@ replace("mobile/lib/main.dart",
 """    if (Platform.isAndroid) {
       final root = Directory(await _folder()).absolute.path;
       final path = File(filename).absolute.path;
-      if (!path.startsWith('$root\${Platform.pathSeparator}')) {
+      if (!path.startsWith('$root${Platform.pathSeparator}')) {
         _redraw('TreeSheets documents must be stored in $root');
         return null;
       }
