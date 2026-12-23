@@ -14,6 +14,14 @@ def replace(path, old, new):
         raise RuntimeError(f"Expected one match in {f}: {old!r}")
     f.write_text(s.replace(old, new))
 
+def replace_all(path, old, new):
+    f = p / path
+    s = f.read_text()
+    count = s.count(old)
+    if count < 1:
+        raise RuntimeError(f"Expected at least one match in {f}: {old!r}")
+    f.write_text(s.replace(old, new))
+
 replace("android/app/build.gradle.kts",
         "        targetSdk = flutter.targetSdkVersion",
         """        targetSdk = flutter.targetSdkVersion
@@ -289,9 +297,9 @@ replace("lib/main.dart",
       () => TextPainter(
         text: TextSpan(text: s, style: fontStyle(size, style, displayColor)),""")
 
-replace("lib/main.dart", "tsColor(next())", "_displayColor(next())")
+replace_all("lib/main.dart", "tsColor(next())", "_displayColor(next())")
 replace("lib/main.dart", "tsColor(textcolor)", "_displayColor(textcolor)")
-replace("lib/main.dart", "const Color(0xFF808080)", "_displayColor(0x808080)")
+replace_all("lib/main.dart", "const Color(0xFF808080)", "_displayColor(0x808080)")
 replace("lib/main.dart",
         "  bool shouldRepaint(SheetPainter old) => old.ops != ops;",
         "  bool shouldRepaint(SheetPainter old) => old.ops != ops || old.darkMode != darkMode;")
