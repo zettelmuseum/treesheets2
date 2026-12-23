@@ -39,7 +39,7 @@ replace("android/app/src/main/AndroidManifest.xml",
         '<application',
         '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <application')
 replace("android/app/src/main/kotlin/com/strlen/treesheets/MainActivity.kt",
-        'import io.flutter.embedding.android.FlutterActivity\\n\\nclass MainActivity : FlutterActivity()',
+        'import io.flutter.embedding.android.FlutterActivity\n\nclass MainActivity : FlutterActivity()',
         '''import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
