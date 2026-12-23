@@ -28,3 +28,31 @@ Die Android-Anpassungen werden durch `scripts/patch_android.py` und `scripts/exp
 2. PDF mit Text, allen Formtypen, mehreren Farben, skalierten Unterrastern sowie eingebetteten PNG-/JPEG-Bildern exportieren.
 3. Prüfen, dass Text auswählbar bleibt und Formen beim Zoomen scharf bleiben.
 4. Gerätetest auf ARM64 und Android 14.
+
+
+## Lobster scripting in the app
+
+The Android/Flutter frontend runs the official Lobster VM **in-process** as part of
+`libTreeSheetsCore.so`. The app calls it synchronously through the native FFI bridge
+and passes the currently open Core document to the TreeSheets scripting bindings.
+There is no scripting server, listening socket, helper process, or agent endpoint in
+the mobile build. The desktop-only `TreeSheetsScriptImpl` and agent server remain in
+the GUI build; the mobile build uses `src/mobile_lobster_impl.h`.
+
+The runtime is built from Lobster `v2026.9`, matching the official upstream
+`cmake/Lobster.cmake` version and SHA-256. Its `std` modules are embedded in
+`TreeSheetsCore`, so imports such as `import std` work without shipping a separate
+Lobster executable.
+
+The app menu contains a **Lobster** submenu with the official upstream examples
+`Statistics.lobster` and `Export JSON.lobster`, plus a picker for user scripts.
+The export example receives its destination path from the app's save-name dialog.
+
+### Native verification
+
+On the Linux CI runner, a headless C API smoke test builds `TreeSheetsCore`, creates
+a document containing `alpha`, runs the official `Statistics.lobster` against the
+selection, then runs `Export JSON.lobster` and verifies the JSON file contains that
+cell text. This tests the same in-process native adapter used by the app, rather
+than a standalone Lobster command or server. The Android ARM64 APK build also
+compiles the Lobster runtime into the app's native library.
