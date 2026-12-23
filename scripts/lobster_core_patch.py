@@ -28,32 +28,6 @@ if(ENABLE_LOBSTER)
     include(cmake/LobsterCore.cmake)
 endif()""")
 
-core_test_anchor = """    if(NOT APPLE AND NOT MSVC AND NOT EMSCRIPTEN)
-        target_link_options(TreeSheetsCore PRIVATE -Wl,--exclude-libs,ALL)
-    endif()
-    return()
-endif()"""
-core_test_replacement = """    if(NOT APPLE AND NOT MSVC AND NOT EMSCRIPTEN)
-        target_link_options(TreeSheetsCore PRIVATE -Wl,--exclude-libs,ALL)
-    endif()
-
-    if(ENABLE_LOBSTER AND NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN)
-        include(CTest)
-        if(BUILD_TESTING)
-            add_executable(treesheets_lobster_smoke tests/lobster_core_smoke.cpp)
-            target_link_libraries(treesheets_lobster_smoke PRIVATE TreeSheetsCore)
-            add_test(NAME treesheets_lobster_smoke
-                COMMAND treesheets_lobster_smoke
-                    "${CMAKE_CURRENT_SOURCE_DIR}/TS/scripts/Statistics.lobster"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/TS/scripts/Export JSON.lobster"
-                    "${CMAKE_CURRENT_BINARY_DIR}/lobster-export-test.json"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/TS/scripts")
-        endif()
-    endif()
-    return()
-endif()"""
-replace("CMakeLists.txt", core_test_anchor, core_test_replacement)
-
 write("cmake/LobsterCore.cmake", """# In-process Lobster scripting for TreeSheetsCore (Flutter/mobile frontend).
 # Keep the Lobster revision and engine configuration in sync with cmake/Lobster.cmake.
 FetchContent_Declare(
@@ -806,8 +780,7 @@ replace("mobile/android/app/build.gradle.kts",
 
 replace("mobile/lib/core.dart",
 """import 'package:material_ui/material_ui.dart';""",
-"""import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;""")
+"""import 'package:material_ui/material_ui.dart';""")
 
 replace("mobile/lib/core.dart",
 """var _started = false;""",
@@ -832,9 +805,7 @@ replace("mobile/lib/core.dart",
   // loads filename from disk; a non-empty source is compiled directly (for bundled examples).
   (String, String) runLobster(
     String filename, String source, String savePath, String dataDirectory,
-  ) {
-    if (kIsWeb) return ('Lobster scripting is not included in the web build.', '');
-    return using((arena) {
+  ) => using((arena) {
       final error = _runLobster(
         _doc,
         filename.toNativeUtf8(allocator: arena),
@@ -844,7 +815,6 @@ replace("mobile/lib/core.dart",
       ).toDartString();
       return (error, _lobsterStatus().toDartString());
     });
-  }
 
   // Whether the view should scroll to the selection, after what was done since the last call.""")
  
@@ -905,6 +875,44 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
     }
   }
 
+  Future<void> _testLobsterExamples() async {
+    final testSheet = Sheet.create(3, 3);
+    final testPath = (await _folder()) + '/.treesheets-lobster-selftest.json';
+    try {
+      final typed = testSheet.type('alpha');
+      if (typed.isNotEmpty) throw StateError('Could not create test document: $typed');
+
+      final statistics = await rootBundle.loadString('assets/lobster/Statistics.lobster');
+      final (statisticsError, statisticsStatus) = testSheet.runLobster(
+          'Statistics.lobster', statistics, '', await _folder());
+      if (statisticsError.isNotEmpty) throw StateError('Statistics.lobster: $statisticsError');
+      if (!statisticsStatus.contains('1 cell(s)') ||
+          !statisticsStatus.contains('5 character(s)')) {
+        throw StateError('Unexpected Statistics.lobster result: $statisticsStatus');
+      }
+
+      final export = await rootBundle.loadString('assets/lobster/Export JSON.lobster');
+      final (exportError, exportStatus) = testSheet.runLobster(
+          'Export JSON.lobster', export, testPath, await _folder());
+      if (exportError.isNotEmpty) throw StateError('Export JSON.lobster: $exportError');
+      if (!exportStatus.contains('successful')) {
+        throw StateError('Unexpected Export JSON.lobster result: $exportStatus');
+      }
+      final exported = File(testPath);
+      if (!await exported.exists()) throw StateError('JSON export file was not created');
+      final json = await exported.readAsString();
+      if (!json.contains('"alpha"')) throw StateError('Exported JSON does not contain alpha');
+      if (mounted) _redraw('Both official Lobster examples passed on Android');
+    } catch (e) {
+      if (mounted) _redraw('Lobster self-test failed: $e');
+    } finally {
+      try {
+        await File(testPath).delete();
+      } on FileSystemException catch (_) {}
+      testSheet.close();
+    }
+  }
+
   Future<void> _runLobsterFile() async {
     try {
       final file = await openFile(
@@ -929,8 +937,7 @@ replace("mobile/lib/main.dart",
 """              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),
               MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""",
 """              MenuItemButton(onPressed: _exportPdf, child: const Text('Export PDF…')),
-              if (!kIsWeb)
-                SubmenuButton(
+              SubmenuButton(
                   menuChildren: [
                     MenuItemButton(
                       onPressed: () => _runLobsterExample('Statistics.lobster'),
@@ -942,87 +949,11 @@ replace("mobile/lib/main.dart",
                     ),
                     MenuItemButton(onPressed: _runLobsterFile,
                       child: const Text('Run script file…')),
+                    MenuItemButton(onPressed: _testLobsterExamples,
+                      child: const Text('Test official examples')),
                   ],
                   child: const Text('Lobster'),
                 ),
               MenuItemButton(onPressed: _openSearch, child: const Text('Search')),""")
-
-write("tests/lobster_core_smoke.cpp", r'''#include <algorithm>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <iterator>
-#include <string>
-
-namespace treesheets { struct Core; }
-extern "C" {
-void ts_init(void (*font)(int, int, int *, int *), int (*textwidth)(const int *, int));
-treesheets::Core *ts_new(int xs, int ys);
-const char *ts_type(treesheets::Core *doc, const char *text);
-const char *ts_run_lobster(treesheets::Core *doc, const char *filename, const char *code,
-                           const char *savepath, const char *datadir);
-const char *ts_lobster_status();
-void ts_close(treesheets::Core *doc);
-}
-
-static int selected_font_size = 12;
-static void MeasureFont(int size, int, int *height, int *ascent) {
-    selected_font_size = std::max(size, 1);
-    *height = selected_font_size;
-    *ascent = std::max(1, selected_font_size * 3 / 4);
-}
-static int MeasureText(const int *, int length) {
-    return length * std::max(1, selected_font_size * 2 / 3);
-}
-static bool Require(bool condition, const std::string &message) {
-    if (!condition) std::cerr << message << '\n';
-    return condition;
-}
-
-int main(int argc, char **argv) {
-    if (argc != 5) {
-        std::cerr << "usage: lobster_core_smoke STATISTICS EXPORT_JSON OUTPUT_JSON SCRIPT_DIR\n";
-        return 2;
-    }
-    const std::string statistics = argv[1], export_json = argv[2];
-    const std::string output = argv[3], script_dir = argv[4];
-    std::filesystem::remove(output);
-
-    ts_init(MeasureFont, MeasureText);
-    auto *doc = ts_new(3, 3);
-    if (!doc) return 3;
-    bool ok = true;
-
-    const char *typed = ts_type(doc, "alpha");
-    ok &= Require(typed && !*typed, std::string("Could not populate the test document: ") +
-                  (typed ? typed : "(null)"));
-
-    const char *error = ts_run_lobster(doc, statistics.c_str(), "", "", script_dir.c_str());
-    ok &= Require(error && !*error, std::string("Statistics.lobster failed: ") +
-                  (error ? error : "(null)"));
-    const std::string stats = ts_lobster_status();
-    ok &= Require(stats.find("1 cell(s)") != std::string::npos &&
-                  stats.find("5 character(s)") != std::string::npos,
-                  "Unexpected Statistics.lobster result: " + stats);
-
-    error = ts_run_lobster(doc, export_json.c_str(), "", output.c_str(), script_dir.c_str());
-    ok &= Require(error && !*error, std::string("Export JSON.lobster failed: ") +
-                  (error ? error : "(null)"));
-    const std::string status = ts_lobster_status();
-    ok &= Require(status.find("successful") != std::string::npos,
-                  "Unexpected JSON export status: " + status);
-
-    std::ifstream in(output, std::ios::binary);
-    const std::string json((std::istreambuf_iterator<char>(in)),
-                           std::istreambuf_iterator<char>());
-    ok &= Require(!json.empty() && json.find("\"alpha\"") != std::string::npos,
-                  "Export JSON.lobster did not write the expected document.");
-
-    ts_close(doc);
-    if (!ok) return 1;
-    std::cout << "Both official Lobster examples passed in-process.\n";
-    return 0;
-}
-''')
 
 print("Lobster core patch applied.")
