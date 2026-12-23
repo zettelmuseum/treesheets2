@@ -1025,7 +1025,7 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
                                   itemBuilder: (context, index) => SizedBox(
                                     height: 18.85,
                                     child: Text(
-                                      '\${index + 1}',
+                                      '${index + 1}',
                                       textAlign: TextAlign.right,
                                       style: const TextStyle(
                                         fontFamily: 'TreeSheetsMono',
@@ -1104,7 +1104,7 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
                         children: [
                           Expanded(
                             child: Text(
-                              '\${lineCount} lines',
+                              '${lineCount} lines',
                               style: Theme.of(dialogContext).textTheme.bodySmall,
                             ),
                           ),
@@ -1117,7 +1117,7 @@ lobster_ui = r'''  Future<void> _runLobsterExample(String filename) async {
                             onPressed: running ? null : () async {
                               try {
                                 await file.writeAsString(controller.text, flush: true);
-                                setEditorState(() => output = 'Saved \${file.path}');
+                                setEditorState(() => output = 'Saved ${file.path}');
                               } catch (e) {
                                 setEditorState(() => output = 'Save failed: $e');
                               }
